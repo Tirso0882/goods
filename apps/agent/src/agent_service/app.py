@@ -17,6 +17,8 @@ from pydantic import BaseModel, Field
 from agent_core import (
     CaseNotFoundError,
     CaseNotOpenError,
+    CommercePort,
+    HttpCommercePort,
     Message,
     Role,
     SupportAgent,
@@ -137,10 +139,24 @@ def case_routes(settings: Settings, agent: SupportAgent) -> APIRouter:
     return router
 
 
-def create_app(settings: Settings, model: BaseChatModel | None = None) -> FastAPI:
-    """The service. Without a model, it uses the one the settings choose."""
+def commerce_port(settings: Settings) -> CommercePort:
+    return HttpCommercePort(
+        str(settings.commerce_url),
+        settings.support_secret.get_secret_value(),
+        timeout_seconds=settings.commerce_timeout_seconds,
+    )
+
+
+def create_app(
+    settings: Settings, model: BaseChatModel | None = None, port: CommercePort | None = None
+) -> FastAPI:
+    """The service. Without a model or a port, it uses the ones the settings choose."""
     app = FastAPI(title="Support agent", docs_url=None, redoc_url=None, openapi_url=None)
-    agent = SupportAgent(str(settings.database_url), model or chat_model(settings))
+    agent = SupportAgent(
+        str(settings.database_url),
+        model or chat_model(settings),
+        port or commerce_port(settings),
+    )
 
     async def readiness_checks() -> dict[str, bool]:
         # Side by side, so the healthcheck's wait covers the slowest, not the sum.

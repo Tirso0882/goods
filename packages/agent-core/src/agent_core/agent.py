@@ -1,7 +1,7 @@
 """The entry point for one turn: a shopper message in, the agent's reply out.
 
-The loop is LangChain's `create_agent` (ADR 0012). The chat model is passed
-in, so tests and the service can run a scripted one.
+The loop is LangChain's `create_agent` (ADR 0012). The chat model and the
+commerce port are passed in, so tests can run a scripted model and a fake port.
 """
 
 from dataclasses import dataclass
@@ -14,11 +14,11 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 
 from agent_core.cases import Message, Role, SupportCase, SupportCases
-
-SYSTEM_PROMPT = (
-    "You are the AI support assistant of an online jewelry store. "
-    "Answer the shopper briefly, in the language they write in."
-)
+from agent_core.port import CommercePort
+from agent_core.prompt import SystemPrompt, system_prompt
+from agent_core.records import Records, ToolExecution, Verification
+from agent_core.tools import TOOLS, EndTurnError, ToolWrapper
+from agent_core.turn_context import TurnContext
 
 
 @dataclass(frozen=True)
@@ -48,9 +48,26 @@ def to_model_messages(history: list[Message]) -> list[AnyMessage | dict[str, Any
 
 
 class SupportAgent:
-    def __init__(self, database_url: str, model: BaseChatModel) -> None:
+    def __init__(
+        self,
+        database_url: str,
+        model: BaseChatModel,
+        port: CommercePort,
+        *,
+        prompt: SystemPrompt | None = None,
+        read_retry_delay_seconds: float = 0.5,
+    ) -> None:
         self._cases = SupportCases(database_url)
-        self._graph = create_agent(model, tools=[], system_prompt=SYSTEM_PROMPT)
+        self._records = Records(database_url)
+        self.prompt = prompt or system_prompt()
+        wrapper = ToolWrapper(port, self._records, retry_delay_seconds=read_retry_delay_seconds)
+        self._graph = create_agent(
+            model,
+            tools=TOOLS,
+            system_prompt=self.prompt.text,
+            middleware=[wrapper],
+            context_schema=TurnContext,
+        )
 
     async def open_case(self, message: str, correlation_id: UUID) -> Turn:
         """Opens a case with the shopper's first message and answers it.
@@ -77,7 +94,12 @@ class SupportAgent:
             return Turn(case_id=case_id, reply=begun.answered)
         try:
             state: InputAgentState = {"messages": to_model_messages(begun.history)}
-            result = await self._graph.ainvoke(state)
+            context = TurnContext(case_id=case_id, correlation_id=correlation_id)
+            result = await self._graph.ainvoke(state, context=context)
+        except EndTurnError as end:
+            # A fixed reply from the tool wrapper. The case stays open.
+            reply = await self._cases.finish_turn(case_id, end.reply, correlation_id)
+            return Turn(case_id=case_id, reply=reply)
         except Exception as error:
             await self._cases.abandon_turn(case_id)
             raise TurnFailedError(case_id) from error
@@ -94,3 +116,11 @@ class SupportAgent:
 
     async def case(self, case_id: UUID) -> SupportCase:
         return await self._cases.get(case_id)
+
+    async def verifications(self, case_id: UUID) -> list[Verification]:
+        """Every verification attempt on the case, oldest first."""
+        return await self._records.verifications(case_id)
+
+    async def tool_executions(self, case_id: UUID) -> list[ToolExecution]:
+        """Every tool call on the case, oldest first."""
+        return await self._records.executions(case_id)

@@ -8,6 +8,7 @@ leaves it off: a long-lived model would hold every conversation in memory.
 
 from collections.abc import Callable, Sequence
 from typing import Any
+from uuid import uuid4
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
@@ -18,6 +19,13 @@ from langchain_core.tools import BaseTool
 from pydantic import Field, PrivateAttr
 
 
+def tool_call(name: str, **args: Any) -> AIMessage:
+    """A scripted reply that calls one tool with these arguments."""
+    return AIMessage(
+        content="", tool_calls=[{"name": name, "args": args, "id": f"call_{uuid4().hex}"}]
+    )
+
+
 class ScriptExhaustedError(RuntimeError):
     """The model was called more times than its script has replies."""
 
@@ -25,11 +33,12 @@ class ScriptExhaustedError(RuntimeError):
 class ScriptedChatModel(BaseChatModel):
     """Replies with the next scripted reply on each call.
 
-    With `repeat`, the last reply is given again once the script runs out,
-    instead of failing.
+    A reply is text, or an `AIMessage` such as one from `tool_call`. With
+    `repeat`, the last reply is given again once the script runs out, instead
+    of failing.
     """
 
-    replies: list[str]
+    replies: list[str | AIMessage]
     repeat: bool = False
     record: bool = False
     # Every call's input, oldest first, when `record` is on.
@@ -37,9 +46,14 @@ class ScriptedChatModel(BaseChatModel):
     _next: int = PrivateAttr(default=0)
 
     def __init__(
-        self, replies: list[str], *, repeat: bool = False, record: bool = False, **kwargs: Any
+        self,
+        replies: Sequence[str | AIMessage],
+        *,
+        repeat: bool = False,
+        record: bool = False,
+        **kwargs: Any,
     ) -> None:
-        super().__init__(replies=replies, repeat=repeat, record=record, **kwargs)
+        super().__init__(replies=list(replies), repeat=repeat, record=record, **kwargs)
 
     @property
     def _llm_type(self) -> str:
@@ -61,7 +75,8 @@ class ScriptedChatModel(BaseChatModel):
         else:
             reply = self.replies[self._next]
         self._next += 1
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=reply))])
+        message = AIMessage(content=reply) if isinstance(reply, str) else reply.model_copy()
+        return ChatResult(generations=[ChatGeneration(message=message)])
 
     def bind_tools(
         self,

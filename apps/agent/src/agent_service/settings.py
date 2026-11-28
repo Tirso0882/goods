@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     # than MIN_SECRET_LENGTH, they refuse every call.
     storefront_secret: SecretStr = SecretStr("")
 
+    # The commerce port (ADR 0019): Medusa's support routes on the Compose
+    # network, reached with the agent's dedicated secret, never an admin key.
+    commerce_url: AnyHttpUrl = AnyHttpUrl("http://backend:9000/support")
+    support_secret: SecretStr = SecretStr("")
+    # The wait for one call to the port. Reads retry 3 times after it.
+    commerce_timeout_seconds: float = 5.0
+
     # Which chat model answers: "proxy" is a model behind the LiteLLM proxy,
     # the only path to a model (ADR 0009). "scripted" gives every turn
     # `scripted_reply` and needs no proxy, for tests and a stack without one.

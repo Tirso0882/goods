@@ -25,8 +25,8 @@ SECRET = "storefront-secret-0123456789abcdef"
 # Nothing listens on port 1, so the connection is refused at once.
 UNREACHABLE_DATABASE = "postgresql://agent:agent@127.0.0.1:1/agent"
 UNREACHABLE_PROXY = "http://127.0.0.1:1"
-# What a request without sampling parameters may carry.
-ALLOWED_REQUEST_FIELDS = {"model", "messages", "stream"}
+# What a request without sampling parameters may carry: the tools are the agent's own.
+ALLOWED_REQUEST_FIELDS = {"model", "messages", "stream", "tools"}
 
 
 @dataclass
