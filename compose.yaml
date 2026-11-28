@@ -44,6 +44,10 @@ x-agent: &agent
     AGENT_MODEL: proxy
     AGENT_PROXY_URL: http://litellm:4000
     AGENT_PROXY_KEY: ${AGENT_PROXY_KEY:?set AGENT_PROXY_KEY in .env}
+    # The commerce port: Medusa's support routes, with the agent's own secret,
+    # the same one the backend checks. Without it, order questions can't be answered.
+    AGENT_COMMERCE_URL: http://backend:9000/support
+    AGENT_SUPPORT_SECRET: ${AGENT_SUPPORT_SECRET:-}
   depends_on: &agent-deps
     postgres:
       condition: service_healthy
