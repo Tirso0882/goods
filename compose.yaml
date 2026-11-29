@@ -48,6 +48,9 @@ x-agent: &agent
     # the same one the backend checks. Without it, order questions can't be answered.
     AGENT_COMMERCE_URL: http://backend:9000/support
     AGENT_SUPPORT_SECRET: ${AGENT_SUPPORT_SECRET:-}
+    # Masked traces to Langfuse Cloud EU. Empty, tracing is off and nothing is sent.
+    AGENT_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+    AGENT_LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
   depends_on: &agent-deps
     postgres:
       condition: service_healthy
