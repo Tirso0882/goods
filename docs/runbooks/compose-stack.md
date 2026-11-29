@@ -34,7 +34,7 @@ Needs Docker Desktop (or Docker Engine with Compose v2) with at least 8 GB of me
    openssl rand -hex 16   # POSTGRES_PASSWORD
    openssl rand -hex 32   # JWT_SECRET, run again for COOKIE_SECRET
    openssl rand -hex 16   # AGENT_DB_PASSWORD, run again for LITELLM_DB_PASSWORD
-   openssl rand -hex 32   # AGENT_STOREFRONT_SECRET, run again for CHAT_COOKIE_SECRET
+   openssl rand -hex 32   # AGENT_STOREFRONT_SECRET, run again for CHAT_COOKIE_SECRET and AGENT_SUPPORT_SECRET
    echo "sk-$(openssl rand -hex 32)"   # LITELLM_MASTER_KEY, run again for LITELLM_SALT_KEY and AGENT_PROXY_KEY
    ```
 
@@ -147,6 +147,22 @@ Check each by hand in the browser, with the chat open:
 A failed turn whose message reached the agent keeps it in the case, unanswered. A retry answers that message without storing it again, and a retry of a message that was answered after all returns the stored reply.
 
 `required variable AGENT_STOREFRONT_SECRET is missing a value` (or `CHAT_COOKIE_SECRET`) means `.env` predates the chat: add both as in First run.
+
+#### Order status
+
+The agent answers "where is my order?" (J1) through the commerce port: Medusa's support routes at `http://backend:9000/support`, with `AGENT_SUPPORT_SECRET`, which the backend checks and the agent sends. Without it the routes refuse every call, and the agent ends the turn with an error. The agent has two tools, `verify_shopper` and `get_order`. Both read: no tool can change the store.
+
+To check it, open a seeded order in the Admin and note its number, its email and its shipping postcode. Ask the chat where that order is, in English and then in Polish, and give the three when asked. The reply names the order's status, items, shipping method and tracking, and says so when a return, exchange or replacement is under way. A wrong postcode gets the same reply as an unknown order number, and the sixth failed attempt in a case says verification is locked.
+
+Every tool call and every verification attempt is in the agent database, with the turn's correlation ID. Emails and postcodes are recorded as `[redacted]`, and the grant only in `verifications."grant"`:
+
+```bash
+docker compose exec postgres psql -U postgres -d agent \
+  -c "select tool, status, attempts, arguments, correlation_id from tool_executions order by seq" \
+  -c "select scope, outcome, expires_at, correlation_id from verifications order by created_at"
+```
+
+When the store doesn't answer, a read is retried 3 times, then the shopper is told the order can't be checked right now and the case stays open. To see it, `docker compose stop backend` and ask about a verified order.
 
 #### Turnstile and the rate limit
 
