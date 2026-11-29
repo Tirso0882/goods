@@ -130,6 +130,7 @@ async def test_the_grant_is_stored_on_the_case_and_never_reaches_the_model(
     [verified] = await support.verifications(first.case_id)
     assert verified.grant == grant
     assert verified.scope == {"type": "order", "order_number": "1042"}
+    assert grant not in repr(verified)
     # The second turn reads the order with the grant stored on the case.
     assert [call.grant for call in port.order_calls] == [grant, grant]
     seen = [message for call in model.calls for message in call]

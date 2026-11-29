@@ -1,6 +1,6 @@
 """The agent's audit record: verification attempts, grants and tool executions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -25,7 +25,8 @@ class Verification:
     outcome: VerificationOutcome
     tier: str | None
     expires_at: datetime | None
-    grant: str | None
+    # Kept out of the repr, so a logged record never shows it.
+    grant: str | None = field(repr=False)
 
 
 @dataclass(frozen=True)
