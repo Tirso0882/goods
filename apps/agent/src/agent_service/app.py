@@ -80,7 +80,8 @@ class MessageOut(BaseModel):
 class TurnOut(BaseModel):
     case_id: UUID
     reply: MessageOut
-    # The case's status after the turn: `open`, or `handed_off`.
+    # The case's status after the turn: `open` or `handed_off`, or, for a retry
+    # already answered, whatever status the case was left in.
     status: CaseStatus
 
     @classmethod
