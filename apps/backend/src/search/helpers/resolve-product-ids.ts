@@ -2,11 +2,21 @@ import type { RemoteQueryFunction, SearchTypes } from '@medusajs/framework/types
 
 const RESOLVE_BATCH_SIZE = 200
 
+type Row = Record<string, unknown>
+
+const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null
+
+const isId = (value: unknown): value is string => typeof value === 'string' && value !== ''
+
+/** The `id` of a row, when it is a row with one. */
+const idOf = (value: unknown) => (isRow(value) ? value.id : undefined)
+
+/** The ids of a list of rows, such as a row's `products`. */
+const idsOf = (rows: unknown) => (Array.isArray(rows) ? rows.map(idOf) : [])
+
 // Core emits either a single `{ id }` or a batch of them.
 function payloadIds(data: unknown): string[] {
-  return (Array.isArray(data) ? data : [data])
-    .map((entry) => (entry as { id?: string } | undefined)?.id)
-    .filter((id): id is string => Boolean(id))
+  return (Array.isArray(data) ? data : [data]).map(idOf).filter(isId)
 }
 
 /**
@@ -19,7 +29,7 @@ async function relatedProductIds(
   entity: string,
   fields: string[],
   ids: string[],
-  pick: (row: Record<string, any>) => (string | null | undefined)[],
+  pick: (row: Row) => unknown[],
   withDeleted: boolean
 ): Promise<string[]> {
   const { data } = await query.graph({
@@ -29,7 +39,7 @@ async function relatedProductIds(
     withDeleted,
   })
 
-  return (data as Record<string, any>[]).flatMap(pick).filter((id): id is string => Boolean(id))
+  return data.filter(isRow).flatMap(pick).filter(isId)
 }
 
 /**
@@ -99,7 +109,7 @@ export async function resolveProductIds(
         'product_option',
         ['products.id'],
         ids,
-        (row) => (row.products ?? []).map((product: any) => product?.id),
+        (row) => idsOf(row.products),
         deleted
       )
     case 'product-option-value':
@@ -108,7 +118,7 @@ export async function resolveProductIds(
         'product_option_value',
         ['option.products.id'],
         ids,
-        (row) => (row.option?.products ?? []).map((product: any) => product?.id),
+        (row) => (isRow(row.option) ? idsOf(row.option.products) : []),
         deleted
       )
     case 'product-tag':
@@ -117,7 +127,7 @@ export async function resolveProductIds(
         'product_tag',
         ['products.id'],
         ids,
-        (row) => (row.products ?? []).map((product: any) => product?.id),
+        (row) => idsOf(row.products),
         deleted
       )
     case 'product-category':
@@ -126,7 +136,7 @@ export async function resolveProductIds(
         'product_category',
         ['products.id'],
         ids,
-        (row) => (row.products ?? []).map((product: any) => product?.id),
+        (row) => idsOf(row.products),
         deleted
       )
     case 'sales-channel':

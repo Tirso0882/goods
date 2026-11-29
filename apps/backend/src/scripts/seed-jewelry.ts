@@ -318,11 +318,12 @@ async function ensurePolandShipping(container: MedusaContainer, regionId: string
     zoneId = zone.id
     logger.info('Created the Poland shipping zone.')
   }
+  const serviceZoneId = zoneId
 
   const { data: existingOptions } = await query.graph({
     entity: 'shipping_option',
     fields: ['name'],
-    filters: { service_zone_id: zoneId },
+    filters: { service_zone_id: serviceZoneId },
   })
   const missing = POLAND_SHIPPING.filter(
     (option) => !existingOptions.some((existing) => existing.name === option.name)
@@ -342,7 +343,7 @@ async function ensurePolandShipping(container: MedusaContainer, regionId: string
       name: option.name,
       price_type: 'flat',
       provider_id: 'manual_manual',
-      service_zone_id: zoneId!,
+      service_zone_id: serviceZoneId,
       shipping_profile_id: shippingProfile.id,
       type: { label: option.name, description: option.description, code: option.code },
       prices: [
@@ -411,6 +412,14 @@ async function ensureProducts(
     )
   }
 
+  const categoryIdOf = (category: string) => {
+    const id = categoryIds.get(category)
+    if (!id) {
+      throw new MedusaError(MedusaError.Types.NOT_FOUND, `No category named "${category}".`)
+    }
+    return id
+  }
+
   // One run for every missing product, so a failure rolls back the whole batch.
   await createProductsWorkflow(container).run({
     input: {
@@ -423,7 +432,7 @@ async function ensureProducts(
         material: p.material,
         thumbnail: p.images[0],
         images: p.images.map((url) => ({ url })),
-        category_ids: [categoryIds.get(p.category)!],
+        category_ids: [categoryIdOf(p.category)],
         shipping_profile_id: shippingProfile.id,
         sales_channels: [{ id: salesChannelId }],
         options: p.options,
@@ -524,12 +533,20 @@ async function ensureInventoryLevels(container: MedusaContainer) {
     return
   }
 
+  const stockOf = (sku: string | null | undefined) => {
+    const stock = sku ? stockBySku.get(sku) : undefined
+    if (stock === undefined) {
+      throw new MedusaError(MedusaError.Types.NOT_FOUND, `No catalog stock for SKU "${sku}".`)
+    }
+    return stock
+  }
+
   await createInventoryLevelsWorkflow(container).run({
     input: {
       inventory_levels: missing.map((i) => ({
         inventory_item_id: i.id,
         location_id: location.id,
-        stocked_quantity: stockBySku.get(i.sku!)!,
+        stocked_quantity: stockOf(i.sku),
       })),
     },
   })
@@ -560,5 +577,5 @@ async function syncSearchIndex(container: MedusaContainer) {
   await search.ingest({
     name: 'product.created',
     data: products.map((p) => ({ id: p.id })),
-  } as never)
+  })
 }

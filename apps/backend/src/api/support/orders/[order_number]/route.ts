@@ -51,7 +51,10 @@ async function findLiveGrant(container: MedusaContainer, token: string) {
 }
 
 /** The order and its after-sales, with only the fields the port's `Order` is made from. */
-async function readOrderForPort(container: MedusaContainer, orderId: string) {
+async function readOrderForPort(
+  container: MedusaContainer,
+  orderId: string
+): Promise<{ order: MedusaOrderView; afterSales: MedusaAfterSales } | null> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const ofOrder = { order_id: orderId }
 
@@ -98,5 +101,5 @@ async function readOrderForPort(container: MedusaContainer, orderId: string) {
   })
 
   const afterSales: MedusaAfterSales = { returns, exchanges, claims }
-  return { order: order as unknown as MedusaOrderView, afterSales }
+  return { order, afterSales }
 }
