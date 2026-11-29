@@ -8,7 +8,7 @@ import hashlib
 from dataclasses import dataclass
 from importlib.resources import files
 
-SYSTEM_PROMPT_VERSION = "v1"
+SYSTEM_PROMPT_VERSION = "v2"
 
 
 @dataclass(frozen=True)

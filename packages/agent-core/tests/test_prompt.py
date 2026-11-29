@@ -47,3 +47,14 @@ async def test_the_model_is_given_the_prompt_and_the_agent_names_its_version(
     assert isinstance(seen[0], SystemMessage)
     assert seen[0].text == system_prompt().text
     assert agent.prompt.sha256 == system_prompt().sha256
+
+
+def test_the_prompt_names_every_model_set_handoff_reason_and_refuses_unrelated_requests() -> None:
+    text = system_prompt().text
+
+    for reason in ("complaint", "order_problem", "wants_human", "policy_question", "out_of_scope"):
+        assert f"`{reason}`" in text
+    for code_set in ("verification_locked", "budget_exceeded", "agent_failure"):
+        assert code_set not in text
+    assert "unrelated to the store" in text
+    assert "Never hand that off" in text

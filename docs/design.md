@@ -335,6 +335,7 @@ stateDiagram-v2
   agent_working --> open: agent replied
   agent_working --> awaiting_approval: exception refund proposed
   agent_working --> handed_off: handoff
+  open --> handed_off: talk to a person button
   agent_working --> failed: unrecoverable error
   awaiting_approval --> agent_working: approved or rejected, by the operator or the policy
   awaiting_approval --> handed_off: approval expired
@@ -351,13 +352,14 @@ stateDiagram-v2
 | `agent_working` | `open` | The agent sent its reply |
 | `agent_working` | `awaiting_approval` | `propose_refund` created an approval |
 | `agent_working` | `handed_off` | Any handoff rule fires |
+| `open` | `handed_off` | The shopper presses "talk to a person": `wants_human`, with no model call |
 | `agent_working` | `failed` | Model or tool failure after retries, or a budget hit |
 | `awaiting_approval` | `agent_working` | The operator, or the policy within its ceiling, approved or rejected |
 | `awaiting_approval` | `handed_off` | The approval expired |
 | `open` | `resolved` | The shopper confirms, or 24 hours pass with nothing pending |
 | `failed` | `handed_off` | Immediately: a failed case never just disappears |
 
-Any other transition is rejected and logged. `resolved` and `handed_off` are terminal. A message after that opens a new case for the same shopper.
+Any other transition is rejected and logged. `resolved` and `handed_off` are terminal. A message after that opens a new case for the same shopper. In the chat, that case passes the Turnstile check like any first message, so a handoff can't be used to skip it or the limit on new cases.
 
 While a case is `awaiting_approval`, the shopper can keep chatting. Those messages are answered (reads and FAQ only), and the case stays `awaiting_approval`.
 

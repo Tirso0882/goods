@@ -13,19 +13,17 @@ import pytest
 from langchain_core.messages import BaseMessage, ToolMessage
 
 from agent_core import (
+    AGENT_FAILURE_REPLY,
     FakeCommercePort,
     FakeOrder,
     ScriptedChatModel,
     SupportAgent,
-    TurnFailedError,
     tool_call,
 )
 from agent_core.port import Order, OrderItem, Tracking
 from agent_core.tools import (
     STORE_UNAVAILABLE_REPLY,
     VERIFICATION_FAILED_REPLY,
-    VERIFICATION_LOCKED_REPLY,
-    ModelFailureError,
 )
 
 ANNA = FakeOrder(
@@ -210,22 +208,6 @@ async def test_a_failed_verification_gives_the_generic_reply_and_reads_no_order(
     assert (attempt.outcome, attempt.grant) == ("failed", None)
 
 
-async def test_a_locked_verification_is_reported_clearly(database_url: str) -> None:
-    port = FakeCommercePort(orders=[ANNA])
-    wrong = {**PROOF, "postcode": "11-111"}
-    model = ScriptedChatModel([tool_call("verify_shopper", **wrong)], repeat=True)
-    support = agent(database_url, model, port)
-    case_id = (await support.open_case("Order 1042", correlation_id=uuid4())).case_id
-    for _ in range(4):
-        await support.take_turn(case_id, "Try again", correlation_id=uuid4())
-
-    locked = await support.take_turn(case_id, "Once more", correlation_id=uuid4())
-
-    assert locked.reply.content == VERIFICATION_LOCKED_REPLY
-    outcomes = [v.outcome for v in await support.verifications(case_id)]
-    assert outcomes == ["failed"] * 5 + ["locked"]
-
-
 async def test_a_schema_failure_goes_back_to_the_model_once(database_url: str) -> None:
     port = FakeCommercePort(orders=[ANNA])
     model = ScriptedChatModel(
@@ -261,12 +243,11 @@ async def test_a_second_schema_failure_ends_the_turn_as_a_model_failure(
     )
     support = agent(database_url, model, port)
 
-    with pytest.raises(TurnFailedError) as failure:
-        await support.open_case("Order 1042", correlation_id=uuid4())
+    turn = await support.open_case("Order 1042", correlation_id=uuid4())
 
-    assert isinstance(failure.value.__cause__, ModelFailureError)
+    assert turn.reply.content == AGENT_FAILURE_REPLY
     assert port.verifications == []
-    executions = await support.tool_executions(failure.value.case_id)
+    executions = await support.tool_executions(turn.case_id)
     assert [(e.tool, e.status) for e in executions] == [
         ("verify_shopper", "failed"),
         ("no_such_tool", "failed"),
@@ -330,19 +311,19 @@ async def test_a_verification_the_store_never_answers_is_recorded_as_unavailable
     assert (execution.status, execution.attempts) == ("failed", 4)
 
 
-async def test_a_verification_the_store_refuses_is_recorded_and_fails_the_turn(
+async def test_a_verification_the_store_refuses_is_recorded_and_hands_the_case_off(
     database_url: str,
 ) -> None:
     port = FakeCommercePort(orders=[ANNA], refuses_agent=True)
     model = ScriptedChatModel([tool_call("verify_shopper", **PROOF), "Never said."])
     support = agent(database_url, model, port)
 
-    with pytest.raises(TurnFailedError) as failure:
-        await support.open_case("Order 1042", correlation_id=uuid4())
+    turn = await support.open_case("Order 1042", correlation_id=uuid4())
 
-    [attempt] = await support.verifications(failure.value.case_id)
+    assert turn.reply.content == AGENT_FAILURE_REPLY
+    [attempt] = await support.verifications(turn.case_id)
     assert (attempt.outcome, attempt.grant) == ("error", None)
-    [execution] = await support.tool_executions(failure.value.case_id)
+    [execution] = await support.tool_executions(turn.case_id)
     assert (execution.tool, execution.status) == ("verify_shopper", "failed")
 
 

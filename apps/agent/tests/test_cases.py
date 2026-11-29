@@ -5,7 +5,8 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from agent_core import ScriptedChatModel
+from agent_core import AGENT_FAILURE_REPLY, HANDOFF_REPLY, ScriptedChatModel
+from agent_service.__main__ import handoffs
 from agent_service.app import create_app
 from agent_service.settings import Settings
 
@@ -30,6 +31,7 @@ def turn_headers(secret: str = SECRET) -> dict[str, str]:
         ("POST", "/cases"),
         ("POST", f"/cases/{uuid4()}/messages"),
         ("GET", f"/cases/{uuid4()}/messages"),
+        ("POST", f"/cases/{uuid4()}/handoff"),
     ],
 )
 @pytest.mark.parametrize("secret", [None, "wrong-secret-0123456789abcdef0123"])
@@ -101,24 +103,78 @@ def failing(database_url: str) -> TestClient:
     return TestClient(create_app(settings, model=ScriptedChatModel([])))
 
 
-def test_a_failed_first_message_names_its_case_and_a_retry_answers_it(database_url: str) -> None:
+def test_a_failed_first_message_is_answered_with_an_apology_and_handed_off(
+    database_url: str,
+) -> None:
     failed = failing(database_url).post(
         "/cases", json={"message": "Where is my order?"}, headers=turn_headers()
     )
-    assert failed.status_code == 502
-    case_id = failed.json()["case_id"]
 
-    app = client(database_url, ["Here to help."])
-    retried = app.post(
-        f"/cases/{case_id}/messages",
-        json={"message": "Where is my order?", "retry": True},
-        headers=turn_headers(),
-    )
-    assert retried.status_code == 200
-    assert retried.json()["reply"]["content"] == "Here to help."
+    assert failed.status_code == 201
+    assert failed.json()["reply"]["content"] == AGENT_FAILURE_REPLY
+    assert failed.json()["status"] == "handed_off"
 
+
+def test_the_handoff_endpoint_hands_the_case_off_without_a_model_call(database_url: str) -> None:
+    # One scripted reply: a second model call would fail the turn instead.
+    settings = Settings(database_url=database_url, storefront_secret=SECRET)
+    app = TestClient(create_app(settings, model=ScriptedChatModel(["How can I help?"])))
+    case_id = app.post("/cases", json={"message": "Hi"}, headers=turn_headers()).json()["case_id"]
+
+    handed_off = app.post(f"/cases/{case_id}/handoff", headers=turn_headers())
+
+    assert handed_off.status_code == 200
+    assert handed_off.json()["reply"]["content"] == HANDOFF_REPLY
+    assert handed_off.json()["status"] == "handed_off"
     read = app.get(f"/cases/{case_id}/messages", headers=turn_headers())
-    assert [(m["role"], m["content"]) for m in read.json()["messages"]] == [
-        ("shopper", "Where is my order?"),
-        ("agent", "Here to help."),
+    assert read.json()["status"] == "handed_off"
+    assert read.json()["messages"][-1]["content"] == HANDOFF_REPLY
+
+
+def test_the_handoff_endpoint_refuses_an_unknown_case(database_url: str) -> None:
+    response = client(database_url).post(f"/cases/{uuid4()}/handoff", headers=turn_headers())
+
+    assert response.status_code == 404
+
+
+def test_a_message_on_a_handed_off_case_is_gone_so_the_storefront_opens_a_new_one(
+    database_url: str,
+) -> None:
+    app = client(database_url)
+    case_id = app.post("/cases", json={"message": "Hi"}, headers=turn_headers()).json()["case_id"]
+    app.post(f"/cases/{case_id}/handoff", headers=turn_headers())
+
+    sent = app.post(
+        f"/cases/{case_id}/messages", json={"message": "One more thing"}, headers=turn_headers()
+    )
+
+    assert sent.status_code == 410
+    read = app.get(f"/cases/{case_id}/messages", headers=turn_headers())
+    assert len(read.json()["messages"]) == 3
+
+
+async def test_the_handoffs_command_lists_handed_off_cases_with_reason_and_priority(
+    database_url: str,
+) -> None:
+    app = client(database_url)
+    handed_off = app.post("/cases", json={"message": "Hi"}, headers=turn_headers()).json()
+    app.post("/cases", json={"message": "Still open"}, headers=turn_headers())
+    app.post(f"/cases/{handed_off['case_id']}/handoff", headers=turn_headers())
+
+    listed = (await handoffs(database_url)).splitlines()
+
+    assert listed[0].split("\t") == [
+        "priority",
+        "reason",
+        "complaint",
+        "handed_off_at",
+        "case_id",
     ]
+    [row] = listed[1:]
+    priority, reason, complaint, _, case_id = row.split("\t")
+    assert (priority, reason, complaint, case_id) == (
+        "P3",
+        "wants_human",
+        "no",
+        handed_off["case_id"],
+    )

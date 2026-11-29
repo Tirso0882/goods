@@ -23,7 +23,6 @@ from agent_core import (
     LangfuseTracing,
     ScriptedChatModel,
     SupportAgent,
-    TurnFailedError,
     tool_call,
 )
 from agent_core.port import Order, OrderItem, Tracking
@@ -251,8 +250,9 @@ async def test_a_failed_turn_is_traced_without_its_error_message(
     model = ScriptedChatModel([])  # no reply at all: the model fails
     agent = SupportAgent(database_url, model, FakeCommercePort(orders=[]), tracing=tracing)
 
-    with pytest.raises(TurnFailedError):
-        await agent.open_case(MESSAGE, uuid4())
+    turn = await agent.open_case(MESSAGE, uuid4())
+
+    assert turn.status == "handed_off"
 
     spans = exported(tracing, exporter)
     [root] = roots(spans)
@@ -268,8 +268,9 @@ async def test_a_failed_model_call_is_traced_without_its_error_message(
         database_url, FailingChatModel(replies=[]), FakeCommercePort(orders=[]), tracing=tracing
     )
 
-    with pytest.raises(TurnFailedError):
-        await agent.open_case(MESSAGE, uuid4())
+    turn = await agent.open_case(MESSAGE, uuid4())
+
+    assert turn.status == "handed_off"
 
     spans = exported(tracing, exporter)
     sent = everything_sent(spans)

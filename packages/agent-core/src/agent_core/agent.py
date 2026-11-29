@@ -5,6 +5,7 @@ commerce port are passed in, so tests can run a scripted model and a fake port.
 Tracing is passed in too, and is off without it.
 """
 
+import logging
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -14,7 +15,16 @@ from langchain.agents.middleware import InputAgentState
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 
-from agent_core.cases import Message, Role, SupportCase, SupportCases
+from agent_core.cases import (
+    CaseClosedError,
+    CaseStatus,
+    HandedOffCase,
+    Message,
+    Role,
+    SupportCase,
+    SupportCases,
+)
+from agent_core.handoff import AGENT_FAILURE_REPLY, HANDOFF_REPLY, HandOffError
 from agent_core.port import CommercePort
 from agent_core.prompt import SystemPrompt, system_prompt
 from agent_core.records import Records, ToolExecution, Verification
@@ -22,19 +32,16 @@ from agent_core.tools import TOOLS, EndTurnError, ToolWrapper
 from agent_core.tracing import NoTracing, Tracing
 from agent_core.turn_context import TurnContext
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class Turn:
     case_id: UUID
     reply: Message
-
-
-class TurnFailedError(RuntimeError):
-    """The turn produced no reply. The shopper's message stays, for a retry."""
-
-    def __init__(self, case_id: UUID) -> None:
-        super().__init__(f"the turn on case {case_id} produced no reply")
-        self.case_id = case_id
+    # The case's status after the turn: `open` or `handed_off`, or, for a retry
+    # already answered, whatever status the case was left in.
+    status: CaseStatus
 
 
 _MODEL_MESSAGE: dict[Role, type[HumanMessage | AIMessage | SystemMessage]] = {
@@ -74,38 +81,79 @@ class SupportAgent:
         )
 
     async def open_case(self, message: str, correlation_id: UUID) -> Turn:
-        """Opens a case with the shopper's first message and answers it.
-
-        If the answer fails, the case stays, with the message, for a retry.
-        """
+        """Opens a case with the shopper's first message and answers it."""
         case_id = await self._cases.create(correlation_id)
         return await self.take_turn(case_id, message, correlation_id)
 
     async def take_turn(
-        self, case_id: UUID, message: str, correlation_id: UUID, *, retry: bool = False
+        self,
+        case_id: UUID,
+        message: str,
+        correlation_id: UUID,
+        *,
+        retry: bool = False,
+        open_new_case: bool = True,
     ) -> Turn:
-        """Answers one shopper message on an open case.
+        """Answers one shopper message on a case.
+
+        A message for a case that is handed off or resolved, or that has been
+        idle for 24 hours, opens a new case, whose ID the turn carries. With
+        `open_new_case` off it raises `CaseClosedError` instead, so the caller
+        can open the case itself, through its own checks.
 
         `retry` sends again a message whose reply the shopper never saw: it
         is answered without being stored twice, and a reply already stored
         for it is returned as it is.
 
-        Raises `CaseNotFoundError` for an unknown case, `CaseNotOpenError`
-        when the case is not `open`, and `TurnFailedError` when no reply came.
+        A turn that fails ends with a fixed apology, and the case `failed`,
+        then handed off. Raises `CaseNotFoundError` for an unknown case and
+        `CaseNotOpenError` while another turn runs on it.
         """
-        begun = await self._cases.begin_turn(case_id, message, correlation_id, retry=retry)
+        try:
+            begun = await self._cases.begin_turn(case_id, message, correlation_id, retry=retry)
+        except CaseClosedError:
+            if not open_new_case:
+                raise
+            return await self.open_case(message, correlation_id)
         if begun.answered:
-            return Turn(case_id=case_id, reply=begun.answered)
+            case = await self._cases.get(case_id)
+            return Turn(case_id=case_id, reply=begun.answered, status=case.status)
         try:
             reply_text = await self._answer(case_id, message, correlation_id, begun.history)
-        except Exception as error:
-            await self._cases.abandon_turn(case_id)
-            raise TurnFailedError(case_id) from error
+        except HandOffError as handoff:
+            reply = await self._cases.hand_off_turn(
+                case_id, handoff.reason, handoff.reply, correlation_id
+            )
+            return Turn(case_id=case_id, reply=reply, status="handed_off")
+        except Exception:
+            # The model or a tool failed after its retries.
+            logger.exception("turn %s on case %s failed", correlation_id, case_id)
+            reply = await self._cases.fail_turn(
+                case_id, "agent_failure", AGENT_FAILURE_REPLY, correlation_id
+            )
+            return Turn(case_id=case_id, reply=reply, status="handed_off")
         except BaseException:
             await self._cases.abandon_turn(case_id)
             raise
         reply = await self._cases.finish_turn(case_id, reply_text, correlation_id)
-        return Turn(case_id=case_id, reply=reply)
+        return Turn(case_id=case_id, reply=reply, status="open")
+
+    async def hand_off(self, case_id: UUID, correlation_id: UUID) -> Turn:
+        """Hands the case off because the shopper asked for a person, with no model call.
+
+        This is the widget's "talk to a person" button. On a case already
+        handed off it changes nothing. Raises `CaseNotFoundError`,
+        `CaseNotOpenError` while a turn runs, and `CaseClosedError` on a
+        resolved case.
+        """
+        status, reply = await self._cases.request_handoff(
+            case_id, "wants_human", HANDOFF_REPLY, correlation_id
+        )
+        return Turn(case_id=case_id, reply=reply, status=status)
+
+    async def handed_off_cases(self) -> list[HandedOffCase]:
+        """Every case waiting for a person, the most urgent first."""
+        return await self._cases.handed_off()
 
     async def _answer(
         self, case_id: UUID, message: str, correlation_id: UUID, history: list[Message]

@@ -47,6 +47,16 @@ export type ShownTurnError = {
 const APOLOGY =
   "Sorry, something went wrong and your message wasn't answered. You can try again, or ask to talk to a person and they will reply by email."
 
+const STILL_ANSWERING: ShownTurnError = {
+  text: "The assistant is still answering your last message. Please wait for its reply.",
+  canRetry: false,
+}
+
+const RATE_LIMITED: ShownTurnError = {
+  text: "Too many messages have come from your connection in a short time. Please wait a few minutes, then try again.",
+  canRetry: true,
+}
+
 /**
  * What the shopper is told when a turn brings no reply. `error` is the chat
  * route's code (`chat_unavailable`, `invalid_message`, `still_answering`,
@@ -59,12 +69,7 @@ export function describeTurnError(
   error: string | undefined,
   reference: string | undefined
 ): ShownTurnError {
-  if (error === "still_answering") {
-    return {
-      text: "The assistant is still answering your last message. Please wait for its reply.",
-      canRetry: false,
-    }
-  }
+  if (error === "still_answering") return STILL_ANSWERING
   if (error === "invalid_message") {
     return {
       text: `That message couldn't be sent. Messages can be up to ${MAX_MESSAGE_LENGTH} characters.`,
@@ -78,11 +83,31 @@ export function describeTurnError(
       needsCheck: true,
     }
   }
-  if (error === "rate_limited") {
+  if (error === "rate_limited") return RATE_LIMITED
+  return { text: APOLOGY, reference, canRetry: true }
+}
+
+/**
+ * What the shopper is told when the "talk to a person" button brings no
+ * handoff. `error` is the handoff route's code (`no_case`, `still_answering`,
+ * `rate_limited` or `chat_unavailable`), or undefined when the route couldn't
+ * be reached at all.
+ */
+export function describeHandoffError(
+  error: string | undefined,
+  reference: string | undefined
+): ShownTurnError {
+  if (error === "no_case") {
     return {
-      text: "Too many messages have come from your connection in a short time. Please wait a few minutes, then try again.",
-      canRetry: true,
+      text: "Write your question first, then a person can take over the conversation.",
+      canRetry: false,
     }
   }
-  return { text: APOLOGY, reference, canRetry: true }
+  if (error === "still_answering") return STILL_ANSWERING
+  if (error === "rate_limited") return RATE_LIMITED
+  return {
+    text: "Sorry, your conversation couldn't be passed to a person. Please try again.",
+    reference,
+    canRetry: true,
+  }
 }

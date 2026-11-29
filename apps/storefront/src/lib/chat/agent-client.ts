@@ -24,25 +24,30 @@ export const toShownMessage = ({
   content,
 })
 
-export type AgentTurn = { case_id: string; reply: ChatMessage }
+// A support case's status. `handed_off` and `resolved` take no more
+// messages: the next one opens a new case.
+export type CaseStatus =
+  | "open"
+  | "agent_working"
+  | "awaiting_approval"
+  | "handed_off"
+  | "failed"
+  | "resolved"
 
-/**
- * The agent answered with an error status. A failed turn names its case, so
- * a failed first message can be retried on the case that holds it.
- */
-export class AgentError extends Error {
-  constructor(
-    readonly status: number,
-    readonly caseId?: string
-  ) {
-    super(`agent answered ${status}`)
-  }
+export type AgentTurn = {
+  case_id: string
+  reply: ChatMessage
+  status: CaseStatus
 }
 
-async function caseOf(response: Response) {
-  const body: unknown = await response.json().catch(() => null)
-  if (!body || typeof body !== "object" || !("case_id" in body)) return
-  return typeof body.case_id === "string" ? body.case_id : undefined
+/**
+ * The agent answered with an error status: 404 for an unknown case, 409
+ * while it is answering, 410 for a case that takes no more messages.
+ */
+export class AgentError extends Error {
+  constructor(readonly status: number) {
+    super(`agent answered ${status}`)
+  }
 }
 
 // A turn is one request and one reply; the agent's own budget is 60 s.
@@ -70,7 +75,7 @@ async function call<T>(
     signal: AbortSignal.timeout(timeoutMs),
   })
   if (!response.ok) {
-    throw new AgentError(response.status, await caseOf(response))
+    throw new AgentError(response.status)
   }
   return (await response.json()) as T
 }
@@ -82,7 +87,10 @@ export const openCase = (message: string, correlationId: string) =>
     TURN_TIMEOUT_MS
   )
 
-/** One turn on an open case. `retry` sends again an unanswered message. */
+/**
+ * One turn on an open case. `retry` sends again an unanswered message. A
+ * closed case answers 410, and the next message must open a new one.
+ */
 export const sendMessage = (
   caseId: string,
   message: string,
@@ -95,8 +103,16 @@ export const sendMessage = (
     TURN_TIMEOUT_MS
   )
 
+/** The "talk to a person" button: hands the case off, with no model call. */
+export const handOff = (caseId: string, correlationId: string) =>
+  call<AgentTurn>(
+    `/cases/${encodeURIComponent(caseId)}/handoff`,
+    { method: "POST", correlationId },
+    READ_TIMEOUT_MS
+  )
+
 export const readMessages = (caseId: string) =>
-  call<{ case_id: string; messages: ChatMessage[] }>(
+  call<{ case_id: string; status: CaseStatus; messages: ChatMessage[] }>(
     `/cases/${encodeURIComponent(caseId)}/messages`,
     { method: "GET" },
     READ_TIMEOUT_MS

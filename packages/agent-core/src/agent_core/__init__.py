@@ -1,15 +1,24 @@
 """The support agent's core. It imports nothing from Medusa or the web shell."""
 
-from agent_core.agent import SupportAgent, Turn, TurnFailedError
+from agent_core.agent import SupportAgent, Turn
 from agent_core.cases import (
+    CaseClosedError,
     CaseNotFoundError,
     CaseNotOpenError,
     CaseStatus,
+    HandedOffCase,
     Message,
     Role,
     SupportCase,
 )
 from agent_core.fake_port import FakeCommercePort, FakeOrder
+from agent_core.handoff import (
+    AGENT_FAILURE_REPLY,
+    HANDOFF_PRIORITY,
+    HANDOFF_REPLY,
+    HandoffPriority,
+    HandoffReason,
+)
 from agent_core.http_port import HttpCommercePort
 from agent_core.port import CommercePort
 from agent_core.prompt import SYSTEM_PROMPT_VERSION, SystemPrompt, system_prompt
@@ -18,13 +27,20 @@ from agent_core.scripted_model import ScriptedChatModel, ScriptExhaustedError, t
 from agent_core.tracing import LangfuseTracing, NoTracing, TracedTurn, Tracing
 
 __all__ = [
+    "AGENT_FAILURE_REPLY",
+    "HANDOFF_PRIORITY",
+    "HANDOFF_REPLY",
     "SYSTEM_PROMPT_VERSION",
+    "CaseClosedError",
     "CaseNotFoundError",
     "CaseNotOpenError",
     "CaseStatus",
     "CommercePort",
     "FakeCommercePort",
     "FakeOrder",
+    "HandedOffCase",
+    "HandoffPriority",
+    "HandoffReason",
     "HttpCommercePort",
     "LangfuseTracing",
     "Message",
@@ -39,7 +55,6 @@ __all__ = [
     "TracedTurn",
     "Tracing",
     "Turn",
-    "TurnFailedError",
     "Verification",
     "system_prompt",
     "tool_call",

@@ -68,7 +68,7 @@ Needs Docker Desktop (or Docker Engine with Compose v2) with at least 8 GB of me
 
    On a slow machine, or with little memory for Docker, set `OLLAMA_MODEL=qwen3:0.6b` (about 520 MB) in `.env` first and use that name in the `ollama run` line. The proxy's `local` route follows `OLLAMA_MODEL`, so run `docker compose up -d --wait` after changing it.
 
-   The chat's replies come from this model. Until it is pulled, every turn fails and the chat offers a retry.
+   The chat's replies come from this model. Until it is pulled, every turn fails: the shopper gets an apology and the case is handed off as `agent_failure`.
 
 Check it worked:
 
@@ -144,15 +144,15 @@ Check each by hand in the browser, with the chat open:
 
 4. **Continue:** stop the agent again, send a message, start it, and send a new message instead of retrying. The conversation goes on.
 
-A failed turn whose message reached the agent keeps it in the case, unanswered. A retry answers that message without storing it again, and a retry of a message that was answered after all returns the stored reply.
+A retry is for a message whose reply never reached the browser. If the message reached the agent but its turn was cut short, a retry answers it without storing it again, and a retry of a message that was answered after all returns the stored reply. A turn that fails inside the agent, because the model or a tool failed after its retries, is not retried: it ends with a fixed apology, and the case goes to `failed`, then at once to `handed_off` as `agent_failure`.
 
 `required variable AGENT_STOREFRONT_SECRET is missing a value` (or `CHAT_COOKIE_SECRET`) means `.env` predates the chat: add both as in First run.
 
 #### Order status
 
-The agent answers "where is my order?" (J1) through the commerce port: Medusa's support routes at `http://backend:9000/support`, with `AGENT_SUPPORT_SECRET`, which the backend checks and the agent sends. Without it the routes refuse every call, and the agent ends the turn with an error. The agent has two tools, `verify_shopper` and `get_order`. Both read: no tool can change the store.
+The agent answers "where is my order?" (J1) through the commerce port: Medusa's support routes at `http://backend:9000/support`, with `AGENT_SUPPORT_SECRET`, which the backend checks and the agent sends. Without it the routes refuse every call, and the agent ends the turn with an apology and hands the case off as `agent_failure`. The agent has three tools: `verify_shopper` and `get_order`, which read, and `hand_off_to_human`, which writes only to the agent database. No tool can change the store.
 
-To check it, open a seeded order in the Admin and note its number, its email and its shipping postcode. Ask the chat where that order is, in English and then in Polish, and give the three when asked. The reply names the order's status, items, shipping method and tracking, and says so when a return, exchange or replacement is under way. A wrong postcode gets the same reply as an unknown order number. After 5 failed attempts in a case, or for an email address within 24 hours, the next attempt says verification is locked, even with the right details.
+To check it, open a seeded order in the Admin and note its number, its email and its shipping postcode. Ask the chat where that order is, in English and then in Polish, and give the three when asked. The reply names the order's status, items, shipping method and tracking, and says so when a return, exchange or replacement is under way. A wrong postcode gets the same reply as an unknown order number. After 5 failed attempts in a case, or for an email address within 24 hours, the next attempt says verification is locked and a person will reply by email, even with the right details, and code hands the case off as `verification_locked` at P1.
 
 Every tool call and every verification attempt is in the agent database, with the turn's correlation ID. Emails and postcodes are recorded as `[redacted]`, and the grant only in `verifications."grant"`:
 
@@ -163,6 +163,42 @@ docker compose exec postgres psql -U postgres -d agent \
 ```
 
 When the store doesn't answer, a read is retried 3 times, then the shopper is told the order can't be checked right now and the case stays open. To see it, `docker compose stop backend` and ask about a verified order.
+
+#### Handoff
+
+A **handoff** passes the support case to a person. It moves the case to `handed_off` and shows a fixed reply: a person will reply by email within 1 business day. Until the Support page exists it reaches nobody, so the operator reads the cases from the agent database, as below.
+
+Each handoff has a reason from a closed list, and code sets its priority from the reason (`docs/design.md#handoff-priorities`):
+
+| Reason | Set by | Priority |
+| --- | --- | --- |
+| `complaint` | The model, with `hand_off_to_human`. Also sets the case's `complaint` flag | P2 |
+| `order_problem` | The model | P3 |
+| `wants_human` | The model, or the chat's "Talk to a person" button, with no model call | P3 |
+| `policy_question`, `out_of_scope` | The model | P4 |
+| `verification_locked` | Code, when the store locks verification | P1 |
+| `budget_exceeded`, `agent_failure` | Code, when a budget stops a turn or the turn fails | P3 |
+
+A request unrelated to the store gets a polite refusal and no handoff. `handed_off` and `resolved` are terminal: the next message opens a new case, and passes the Turnstile check again like any first message, while the old conversation stays on screen. An open case with no activity for 24 hours is resolved when its next message arrives, and that message opens a new case. There is no background job.
+
+List the handed-off cases, the most urgent first:
+
+```bash
+docker compose exec agent python -m agent_service handoffs
+# priority  reason       complaint  handed_off_at                     case_id
+# P2        complaint    yes        2026-11-29T10:12:03.511201+00:00  6d1f3c2a-...
+```
+
+Or with SQL, which also shows the conversation:
+
+```bash
+docker compose exec postgres psql -U postgres -d agent \
+  -c "select id, handoff_priority, handoff_reason, complaint, closed_at from support_cases
+      where status = 'handed_off' order by handoff_priority, closed_at" \
+  -c "select role, content from messages where case_id = '<case id>' order by seq"
+```
+
+To check the button: open the chat, send a message, then press "Talk to a person". The reply says a person will reply by email within 1 business day, the button turns off, and the next message asks for the Turnstile check first.
 
 #### Traces
 
@@ -182,8 +218,8 @@ The chat route refuses a message before it calls the agent when:
 
 | Refusal | Status and `error` | When |
 | --- | --- | --- |
-| Turnstile | 403 `turnstile_required` or `turnstile_failed` | The message would open a support case, and it has no Turnstile token or one Cloudflare rejects. Checked once per case, on its first message: later messages in the case need no token. |
-| Rate limit | 429 `rate_limited` | The IP has sent `CHAT_MESSAGE_LIMIT` messages (20) in the last `CHAT_MESSAGE_WINDOW_SECONDS` (300), or opened `CHAT_NEW_CASE_LIMIT` cases (5) in the last `CHAT_NEW_CASE_WINDOW_SECONDS` (3600). Every message counts, refused ones too. |
+| Turnstile | 403 `turnstile_required` or `turnstile_failed` | The message would open a support case, and it has no Turnstile token or one Cloudflare rejects. Checked once per case, on its first message: later messages in the case need no token. A message after a handoff opens a new case, so it needs one again. |
+| Rate limit | 429 `rate_limited` | The IP has sent `CHAT_MESSAGE_LIMIT` messages (20) in the last `CHAT_MESSAGE_WINDOW_SECONDS` (300), or opened `CHAT_NEW_CASE_LIMIT` cases (5) in the last `CHAT_NEW_CASE_WINDOW_SECONDS` (3600). Every message counts, refused ones too, and so does a press of "Talk to a person". |
 | No check possible | 503 `chat_unavailable` | Redis or Cloudflare can't be reached, or a setting is wrong (`docker compose logs storefront` says which). |
 
 The widget shows the check above the message box until the case is open, and for each refusal a message that says what to do, with "Try again".
@@ -204,7 +240,7 @@ The widget shows the check above the message box until the case is open, and for
 scripts/smoke-test.sh --compose http://localhost:8000    # use your STOREFRONT_PORT
 ```
 
-Besides the store checks in the [deploy runbook](deploy-and-rollback.md#smoke-test), it checks that a first message without a Turnstile token is refused (403), that one message gets a reply and a second one in the same case needs no token, that both are still there when the history is loaded again, as after a reload, and that message 21 from one IP is refused (429). It clears the chat's rate-limit counters before and after, so a second run straight after passes too. If `.env` sets `CHAT_MESSAGE_LIMIT`, pass the same value as `SMOKE_CHAT_MESSAGE_LIMIT`. Ends with `The store works`, or `::error::` lines for each failed check.
+Besides the store checks in the [deploy runbook](deploy-and-rollback.md#smoke-test), it checks that a first message without a Turnstile token is refused (403), that one message gets a reply and a second one in the same case needs no token, that both are still there when the history is loaded again, as after a reload, that "Talk to a person" hands the case off and the next message needs a token again, and that message 21 from one IP is refused (429). It clears the chat's rate-limit counters before and after, so a second run straight after passes too. If `.env` sets `CHAT_MESSAGE_LIMIT`, pass the same value as `SMOKE_CHAT_MESSAGE_LIMIT`. Ends with `The store works`, or `::error::` lines for each failed check.
 
 ### Health
 

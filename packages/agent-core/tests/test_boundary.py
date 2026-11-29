@@ -77,6 +77,11 @@ def test_the_core_names_no_store_platform_type_or_id() -> None:
     assert offenders == {}
 
 
-def test_the_agent_has_only_the_two_read_tools() -> None:
-    # Neither can change anything in the store: the port has no write operation.
-    assert sorted(tool.name for tool in TOOLS) == ["get_order", "verify_shopper"]
+def test_the_agent_has_only_the_two_read_tools_and_the_handoff() -> None:
+    # None can change anything in the store: the port has no write operation,
+    # and the handoff writes only to the agent database.
+    assert sorted(tool.name for tool in TOOLS) == [
+        "get_order",
+        "hand_off_to_human",
+        "verify_shopper",
+    ]
