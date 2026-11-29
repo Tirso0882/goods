@@ -17,3 +17,18 @@ dependencies = [
 [build-system]
 requires = ["uv_build>=0.13.8,<0.14"]
 build-backend = "uv_build"
+
+# The workspace's ruff config, with the bans of a library on top: agent-core
+# takes no web framework and reads no environment, `apps/agent` wires it up
+# (ADR 0019).
+[tool.ruff]
+extend = "../../pyproject.toml"
+
+# Ruff replaces the banned-api table rather than merging it, so the first
+# three repeat the workspace's.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"openai".msg = "Call a model through the LiteLLM proxy (ADR 0009)."
+"anthropic".msg = "Call a model through the LiteLLM proxy (ADR 0009)."
+"unittest.mock".msg = "Mock only at system boundaries, with a fake, not unittest.mock."
+"fastapi".msg = "agent-core is a library: the web shell is apps/agent (ADR 0019)."
+"os.environ".msg = "agent-core reads no environment: apps/agent passes settings in (ADR 0019)."

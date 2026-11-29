@@ -3,6 +3,7 @@
 #
 #   uv sync                     # all three packages and the dev tools
 #   uv run ruff check && uv run ruff format --check
+#   scripts/check-suppression-reasons.sh   # the reason after a noqa or type: ignore
 #   uv run mypy
 #   uv run pytest
 #
@@ -37,7 +38,21 @@ line-length = 100
 include = ["*.py", "*.pyi", "**/pyproject.toml"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "S", "PT", "TID"]
+select = [
+  "E", "W", "F", "I", "B", "UP", "SIM", "RUF", "S", "PT", "TID",
+  # The Python rules of .factory/CODING_STANDARDS.md that ruff can check.
+  "ERA",   # no commented-out code
+  "TD003", # a TODO links its issue
+  "PGH",   # no blanket `type: ignore` or `noqa`
+  "D100",  # every module starts with a docstring
+  "D104",  # and every package
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"openai".msg = "Call a model through the LiteLLM proxy (ADR 0009)."
+"anthropic".msg = "Call a model through the LiteLLM proxy (ADR 0009)."
+"unittest.mock".msg = "Mock only at system boundaries, with a fake, not unittest.mock."
+# packages/agent-core/pyproject.toml adds the bans of a library (ADR 0019).
 
 [tool.ruff.lint.isort]
 known-first-party = ["agent_service", "agent_core", "evals"]
