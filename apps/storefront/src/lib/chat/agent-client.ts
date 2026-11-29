@@ -4,12 +4,18 @@ import "server-only"
 // public address: it is reached on the Compose network with a shared secret,
 // and only from here.
 
-export type ChatMessage = {
-  id: string
-  role: "shopper" | "agent" | "system"
-  content: string
-  created_at: string
-}
+import {
+  type ChatMessage,
+  readAgentTurn,
+  readCaseMessages,
+} from "./agent-answers"
+
+export type {
+  AgentTurn,
+  CaseMessages,
+  CaseStatus,
+  ChatMessage,
+} from "./agent-answers"
 
 /** A message as the browser sees it. */
 export type ShownMessage = Pick<ChatMessage, "id" | "role" | "content">
@@ -23,22 +29,6 @@ export const toShownMessage = ({
   role,
   content,
 })
-
-// A support case's status. `handed_off` and `resolved` take no more
-// messages: the next one opens a new case.
-export type CaseStatus =
-  | "open"
-  | "agent_working"
-  | "awaiting_approval"
-  | "handed_off"
-  | "failed"
-  | "resolved"
-
-export type AgentTurn = {
-  case_id: string
-  reply: ChatMessage
-  status: CaseStatus
-}
 
 /**
  * The agent answered with an error status: 404 for an unknown case, 409
@@ -59,7 +49,8 @@ const agentUrl = () => process.env.AGENT_URL || "http://localhost:8080"
 async function call<T>(
   path: string,
   init: { method: "GET" | "POST"; body?: unknown; correlationId?: string },
-  timeoutMs: number
+  timeoutMs: number,
+  read: (body: unknown) => T | null
 ): Promise<T> {
   const headers: Record<string, string> = {
     authorization: `Bearer ${process.env.AGENT_STOREFRONT_SECRET ?? ""}`,
@@ -77,14 +68,19 @@ async function call<T>(
   if (!response.ok) {
     throw new AgentError(response.status)
   }
-  return (await response.json()) as T
+  const answer = read(await response.json())
+  if (answer === null) {
+    throw new Error(`agent answered ${path} with an unexpected body`)
+  }
+  return answer
 }
 
 export const openCase = (message: string, correlationId: string) =>
-  call<AgentTurn>(
+  call(
     "/cases",
     { method: "POST", body: { message }, correlationId },
-    TURN_TIMEOUT_MS
+    TURN_TIMEOUT_MS,
+    readAgentTurn
   )
 
 /**
@@ -97,23 +93,26 @@ export const sendMessage = (
   retry: boolean,
   correlationId: string
 ) =>
-  call<AgentTurn>(
+  call(
     `/cases/${encodeURIComponent(caseId)}/messages`,
     { method: "POST", body: { message, retry }, correlationId },
-    TURN_TIMEOUT_MS
+    TURN_TIMEOUT_MS,
+    readAgentTurn
   )
 
 /** The "talk to a person" button: hands the case off, with no model call. */
 export const handOff = (caseId: string, correlationId: string) =>
-  call<AgentTurn>(
+  call(
     `/cases/${encodeURIComponent(caseId)}/handoff`,
     { method: "POST", correlationId },
-    READ_TIMEOUT_MS
+    READ_TIMEOUT_MS,
+    readAgentTurn
   )
 
 export const readMessages = (caseId: string) =>
-  call<{ case_id: string; status: CaseStatus; messages: ChatMessage[] }>(
+  call(
     `/cases/${encodeURIComponent(caseId)}/messages`,
     { method: "GET" },
-    READ_TIMEOUT_MS
+    READ_TIMEOUT_MS,
+    readCaseMessages
   )

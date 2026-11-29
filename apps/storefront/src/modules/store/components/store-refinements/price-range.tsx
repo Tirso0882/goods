@@ -19,6 +19,9 @@ function formatAmount(amount: number, currency: string) {
   }
 }
 
+const finiteOr = (bound: number | undefined, fallback: number) =>
+  bound !== undefined && Number.isFinite(bound) ? bound : fallback
+
 /**
  * Price filter over the region currency's `min_price_*` field, which is
  * declared `facetable({ types: ["stats"] })` — the stats facet is what
@@ -35,8 +38,8 @@ const PriceRange = ({ currencyCode }: { currencyCode: string }) => {
   const max = Math.ceil(range.max ?? 0)
 
   // `start` holds ±Infinity for an unset bound, so fall back to the extremes.
-  const from = Number.isFinite(start[0]) ? (start[0] as number) : min
-  const to = Number.isFinite(start[1]) ? (start[1] as number) : max
+  const from = finiteOr(start[0], min)
+  const to = finiteOr(start[1], max)
 
   const [value, setValue] = useState<number[]>([from, to])
 

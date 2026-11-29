@@ -48,31 +48,34 @@ type PriceFields = {
   [K in PriceFieldName]: ReturnType<typeof search.float>
 } & { [K in OnSaleFieldName]: ReturnType<typeof search.boolean> }
 
-/** The per-currency price fields, to spread into the index schema. */
-export const priceFields = Object.fromEntries(
-  PRICE_CURRENCIES.flatMap((currency) => [
-    [
-      `min_price_${currency}`,
-      search
-        .float()
-        .filterable()
-        .sortable()
-        .facetable({ types: ['stats'] })
-        .retrievable(),
-    ],
-    [
-      `max_price_${currency}`,
-      search
-        .float()
-        .filterable()
-        .sortable()
-        .facetable({ types: ['stats'] })
-        .retrievable(),
-    ],
-    [`original_price_${currency}`, search.float().retrievable()],
-    [`on_sale_${currency}`, search.boolean().filterable().facetable().retrievable()],
-  ])
-) as PriceFields
+const minOrMaxPriceField = () =>
+  search
+    .float()
+    .filterable()
+    .sortable()
+    .facetable({ types: ['stats'] })
+    .retrievable()
+const originalPriceField = () => search.float().retrievable()
+const onSaleField = () => search.boolean().filterable().facetable().retrievable()
+
+/**
+ * The per-currency price fields, to spread into the index schema. Typed as
+ * `PriceFields`, so a currency added above fails to compile until it has its fields.
+ */
+export const priceFields: PriceFields = {
+  min_price_pln: minOrMaxPriceField(),
+  max_price_pln: minOrMaxPriceField(),
+  original_price_pln: originalPriceField(),
+  on_sale_pln: onSaleField(),
+  min_price_eur: minOrMaxPriceField(),
+  max_price_eur: minOrMaxPriceField(),
+  original_price_eur: originalPriceField(),
+  on_sale_eur: onSaleField(),
+  min_price_usd: minOrMaxPriceField(),
+  max_price_usd: minOrMaxPriceField(),
+  original_price_usd: originalPriceField(),
+  on_sale_usd: onSaleField(),
+}
 
 /**
  * One currency's price fields: the cheapest variant's calculated and original
@@ -111,14 +114,14 @@ function toPricing(
     return {}
   }
 
-  return {
-    [`min_price_${currency}`]: cheapest.calculated,
-    [`max_price_${currency}`]: maxPrice ?? cheapest.calculated,
-    [`original_price_${currency}`]: cheapest.original,
-    // Written even when false: "not on sale" is a real facet bucket, unlike a
-    // missing value.
-    [`on_sale_${currency}`]: cheapest.original > cheapest.calculated,
-  } as ProductPricing
+  const pricing: ProductPricing = {}
+  pricing[`min_price_${currency}` as const] = cheapest.calculated
+  pricing[`max_price_${currency}` as const] = maxPrice ?? cheapest.calculated
+  pricing[`original_price_${currency}` as const] = cheapest.original
+  // Written even when false: "not on sale" is a real facet bucket, unlike a
+  // missing value.
+  pricing[`on_sale_${currency}` as const] = cheapest.original > cheapest.calculated
+  return pricing
 }
 
 /** Every currency's price fields for one product. */
@@ -154,7 +157,7 @@ export async function loadPricing(
 
       for (const product of data) {
         const rows = pricing.get(product.id) ?? {}
-        rows[currency] = product.variants as PricedVariant[] | null
+        rows[currency] = product.variants
         pricing.set(product.id, rows)
       }
     })

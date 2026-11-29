@@ -29,10 +29,6 @@ export const listProducts = async ({
   nextPage: number | null
   queryParams?: ProductListQueryParams
 }> => {
-  if (!countryCode && !regionId) {
-    throw new Error("Country code or region ID is required")
-  }
-
   const limit = queryParams?.limit || 12
   const _pageParam = Math.max(pageParam, 1)
   const offset = _pageParam === 1 ? 0 : (_pageParam - 1) * limit
@@ -41,8 +37,10 @@ export const listProducts = async ({
 
   if (countryCode) {
     region = await getRegion(countryCode)
+  } else if (regionId) {
+    region = await retrieveRegion(regionId)
   } else {
-    region = await retrieveRegion(regionId!)
+    throw new Error("Country code or region ID is required")
   }
 
   if (!region) {

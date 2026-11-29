@@ -2,7 +2,7 @@ import {
   getBackendUrl,
   getPublishableKey,
   isServer,
-  type StoreConfig,
+  readStoreConfig,
 } from "@lib/util/backend-env"
 import { getLocaleHeader } from "@lib/util/get-locale-header"
 import Medusa, { FetchArgs, FetchInput } from "@medusajs/js-sdk"
@@ -26,9 +26,14 @@ const getBrowserClient = () => {
         if (!res.ok) {
           throw new Error(`/api/store-config returned ${res.status}`)
         }
-        return res.json() as Promise<StoreConfig>
+        return res.json()
       })
-      .then(({ backendUrl, publishableKey }) => {
+      .then((body: unknown) => {
+        const config = readStoreConfig(body)
+        if (!config) {
+          throw new Error("/api/store-config returned an unexpected body")
+        }
+        const { backendUrl, publishableKey } = config
         if (!publishableKey) {
           throw new Error("The storefront server has no publishable key")
         }

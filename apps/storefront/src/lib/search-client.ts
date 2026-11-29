@@ -2,6 +2,7 @@ import {
   createInstantSearchAdapter,
   type MedusaSdkLike,
 } from "@medusajs/instantsearch-adapter"
+import type { SearchClient } from "instantsearch.js"
 
 import { sdk } from "@lib/config"
 
@@ -31,13 +32,23 @@ export const indexedCurrency = (currencyCode: string) => {
 export const priceAttribute = (field: PriceField, currencyCode: string) =>
   `${field}_${indexedCurrency(currencyCode)}`
 
-/**
- * Shared by the navbar search drawer and the store listing. An empty query
- * searches rather than short-circuiting, which is what the listing needs to
- * show every product before anything is refined.
- */
-export const { searchClient } = createInstantSearchAdapter({
-  sdk: sdk as unknown as MedusaSdkLike,
+// The adapter needs only the SDK's `fetch`, which it calls with a search
+// query object as the body. `sdk.client.fetch` is read at call time, so the
+// browser's client from `@lib/config` is the one used.
+const searchSdk: MedusaSdkLike = {
+  client: {
+    fetch: (path, init) => {
+      const body = init?.body
+      if (typeof body !== "object" || body === null) {
+        throw new Error(`search request to ${path} has no query`)
+      }
+      return sdk.client.fetch<unknown>(path, { ...init, body: { ...body } })
+    },
+  },
+}
+
+const adapter = createInstantSearchAdapter({
+  sdk: searchSdk,
   path: "/store/search",
   additionalSearchParameters: {
     search_options: {
@@ -52,3 +63,12 @@ export const { searchClient } = createInstantSearchAdapter({
     `max_price_${currency}`,
   ]),
 })
+
+/**
+ * Shared by the navbar search drawer and the store listing. An empty query
+ * searches rather than short-circuiting, which is what the listing needs to
+ * show every product before anything is refined.
+ */
+export const searchClient: SearchClient =
+  // eslint-disable-next-line no-restricted-syntax -- the Medusa adapter's SearchClient is its own copy of InstantSearch's wire types, which no longer match instantsearch.js's; the client is the one InstantSearch calls at runtime
+  adapter.searchClient as unknown as SearchClient

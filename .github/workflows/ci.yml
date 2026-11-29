@@ -44,9 +44,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm lint
-        env:
-          # next.config.js refuses to load without it. Not a real key.
-          NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: pk_ci_placeholder
       # Ours and the installed Medusa packages', so a Medusa upgrade can't
       # bring in a migration that breaks rollback without a review.
       - run: pnpm check:migrations

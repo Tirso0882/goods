@@ -29,15 +29,15 @@ Where a tool enforces a rule (Prettier, ESLint, ruff, mypy, TypeScript), the too
 
 ## TypeScript
 
-Formatting is Prettier's: no semicolons, trailing commas, and in `apps/backend` single quotes and 100 columns. ESLint runs `@medusajs/eslint-plugin`.
+Formatting is Prettier's: no semicolons, trailing commas, and in `apps/backend` single quotes and 100 columns. ESLint runs `@medusajs/eslint-plugin` in the backend, Next's rules in the storefront, and in both the root `eslint.config.ts`, which forbids `any`, non-null `!`, `as` casts other than `as const`, enums and nested ternaries.
 
-- **Strict types, no escape hatches.** No `any`, no `as` casts to silence the checker, no non-null `!` on values that can really be missing. Narrow with a type guard or a check, or parse at the boundary. `as const` is fine.
+- **Strict types, no escape hatches.** An `any`, a cast or a `!` silences the checker on a value it can't vouch for, so the bug it would have caught reaches the shopper. Narrow with a type guard or a check, or parse at the boundary.
 - **Parse input at the boundary.** Request bodies, query strings, cookies, environment variables and responses from other services are validated once, where they enter, and typed from then on. Inside, trust the types.
-- **Literal unions over enums**, as in `PortErrorCode`. Unions of the contract's strings keep the TypeScript and the OpenAPI file in step.
+- **Literal unions, as in `PortErrorCode`.** Unions of the contract's strings keep the TypeScript and the OpenAPI file in step.
 - **Errors at the port follow the contract:** `{ code, message }` through `sendPortError`, with the contract's codes, never Medusa's `{ type, message }`.
 - **Backend (Medusa v2):** routes under `src/api/`, business logic in modules and workflows, not in route handlers. Workflow steps that write must be idempotent or have a compensation. Migrations must roll back (`pnpm check:migrations`).
 - **Storefront (Next.js):** data access in `src/lib/data`, server-only secrets never reach a client component, and the store API is called through the Medusa SDK.
-- Prefer small named functions and early returns over nested conditionals. No nested ternaries.
+- Prefer small named functions and early returns over nested conditionals: each branch reads on its own.
 
 ## Python
 

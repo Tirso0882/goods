@@ -8,6 +8,13 @@ import AccountInfo from "../account-info"
 import { HttpTypes } from "@medusajs/types"
 import { updateCustomer } from "@lib/data/customer"
 
+type ProfileFormState = { success: boolean; error: string | null }
+
+const initialProfileFormState: ProfileFormState = {
+  success: false,
+  error: null,
+}
+
 type MyInformationProps = {
   customer: HttpTypes.StoreCustomer
 }
@@ -18,11 +25,15 @@ const ProfileName: React.FC<MyInformationProps> = ({ customer }) => {
   const updateCustomerName = async (
     _currentState: Record<string, unknown>,
     formData: FormData
-  ) => {
-    const customer = {
-      first_name: formData.get("first_name") as string,
-      last_name: formData.get("last_name") as string,
+  ): Promise<ProfileFormState> => {
+    const firstName = formData.get("first_name")
+    const lastName = formData.get("last_name")
+
+    if (typeof firstName !== "string" || typeof lastName !== "string") {
+      return { success: false, error: "First and last name are required" }
     }
+
+    const customer = { first_name: firstName, last_name: lastName }
 
     try {
       await updateCustomer(customer)
@@ -32,10 +43,10 @@ const ProfileName: React.FC<MyInformationProps> = ({ customer }) => {
     }
   }
 
-  const [state, formAction] = useActionState(updateCustomerName, {
-    error: null as string | null,
-    success: false,
-  })
+  const [state, formAction] = useActionState(
+    updateCustomerName,
+    initialProfileFormState
+  )
 
   const clearState = () => {
     setSuccessState(false)

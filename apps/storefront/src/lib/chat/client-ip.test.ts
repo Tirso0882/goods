@@ -39,7 +39,8 @@ test("the number of trusted proxies is a whole number, 0 unless set", () => {
 async function forwardedForSeenBy(headers: Record<string, string>) {
   let seen: string | undefined
   const server: Server = createServer((request, response) => {
-    seen = request.headers["x-forwarded-for"] as string | undefined
+    const forwardedFor = request.headers["x-forwarded-for"]
+    seen = typeof forwardedFor === "string" ? forwardedFor : undefined
     response.end()
   })
   server.listen(0, "127.0.0.1")

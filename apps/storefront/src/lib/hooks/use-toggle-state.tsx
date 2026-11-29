@@ -20,7 +20,7 @@ export type StateType = [boolean, () => void, () => void, () => void] & {
  * ```
  */
 
-const useToggleState = (initialState = false) => {
+const useToggleState = (initialState = false): StateType => {
   const [state, setState] = useState<boolean>(initialState)
 
   const close = () => {
@@ -35,12 +35,13 @@ const useToggleState = (initialState = false) => {
     setState((state) => !state)
   }
 
-  const hookData = [state, open, close, toggle] as StateType
-  hookData.state = state
-  hookData.open = open
-  hookData.close = close
-  hookData.toggle = toggle
-  return hookData
+  const hookData: [boolean, () => void, () => void, () => void] = [
+    state,
+    open,
+    close,
+    toggle,
+  ]
+  return Object.assign(hookData, { state, open, close, toggle })
 }
 
 export default useToggleState

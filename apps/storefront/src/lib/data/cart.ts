@@ -1,6 +1,7 @@
 "use server"
 
 import { sdk } from "@lib/config"
+import { formText } from "@lib/util/form-data"
 import medusaError from "@lib/util/medusa-error"
 import { HttpTypes } from "@medusajs/types"
 import { revalidateTag } from "next/cache"
@@ -282,11 +283,11 @@ export async function submitPromotionForm(
   currentState: unknown,
   formData: FormData
 ) {
-  const code = formData.get("code") as string
+  const code = formText(formData, "code")
   try {
     await applyPromotions([code])
   } catch (e) {
-    return (e as Error).message
+    return e instanceof Error ? e.message : String(e)
   }
 }
 
@@ -302,16 +303,16 @@ export async function setAddresses(currentState: unknown, formData: FormData) {
     }
 
     const address = (prefix: string) => ({
-      first_name: formData.get(`${prefix}.first_name`) as string,
-      last_name: formData.get(`${prefix}.last_name`) as string,
-      address_1: formData.get(`${prefix}.address_1`) as string,
+      first_name: formText(formData, `${prefix}.first_name`),
+      last_name: formText(formData, `${prefix}.last_name`),
+      address_1: formText(formData, `${prefix}.address_1`),
       address_2: "",
-      company: formData.get(`${prefix}.company`) as string,
-      postal_code: formData.get(`${prefix}.postal_code`) as string,
-      city: formData.get(`${prefix}.city`) as string,
-      country_code: formData.get(`${prefix}.country_code`) as string,
-      province: formData.get(`${prefix}.province`) as string,
-      phone: formData.get(`${prefix}.phone`) as string,
+      company: formText(formData, `${prefix}.company`),
+      postal_code: formText(formData, `${prefix}.postal_code`),
+      city: formText(formData, `${prefix}.city`),
+      country_code: formText(formData, `${prefix}.country_code`),
+      province: formText(formData, `${prefix}.province`),
+      phone: formText(formData, `${prefix}.phone`),
     })
 
     const shippingAddress = address("shipping_address")
@@ -322,10 +323,10 @@ export async function setAddresses(currentState: unknown, formData: FormData) {
       billing_address: sameAsBilling
         ? shippingAddress
         : address("billing_address"),
-      email: formData.get("email") as string,
+      email: formText(formData, "email"),
     })
   } catch (e) {
-    return (e as Error).message
+    return e instanceof Error ? e.message : String(e)
   }
 
   redirect(

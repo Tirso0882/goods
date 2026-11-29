@@ -7,13 +7,24 @@ import compareAddresses from "@lib/util/compare-addresses"
 import { HttpTypes } from "@medusajs/types"
 import Radio from "@modules/common/components/radio"
 
+// The fields of an address the shopper fills in at checkout, whether they
+// come from a saved address, the cart or the form.
+export type AddressFields = {
+  first_name?: string | null
+  last_name?: string | null
+  address_1?: string | null
+  company?: string | null
+  postal_code?: string | null
+  city?: string | null
+  country_code?: string | null
+  province?: string | null
+  phone?: string | null
+}
+
 type AddressSelectProps = {
   addresses: HttpTypes.StoreCustomerAddress[]
-  addressInput: HttpTypes.StoreCartAddress | null
-  onSelect: (
-    address: HttpTypes.StoreCartAddress | undefined,
-    email?: string
-  ) => void
+  addressInput: AddressFields | null
+  onSelect: (address: AddressFields | undefined, email?: string) => void
 }
 
 const AddressSelect = ({
@@ -24,7 +35,7 @@ const AddressSelect = ({
   const handleSelect = (id: string) => {
     const savedAddress = addresses.find((a) => a.id === id)
     if (savedAddress) {
-      onSelect(savedAddress as HttpTypes.StoreCartAddress)
+      onSelect(savedAddress)
     }
   }
 

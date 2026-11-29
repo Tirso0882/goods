@@ -31,7 +31,7 @@ const DiscountCode: React.FC<DiscountCodeProps> = ({ cart }) => {
     )
 
     await applyPromotions(
-      validPromotions.filter((p) => p.code !== undefined).map((p) => p.code!)
+      validPromotions.map((p) => p.code).filter((code) => code !== undefined)
     )
   }
 
@@ -42,10 +42,10 @@ const DiscountCode: React.FC<DiscountCodeProps> = ({ cart }) => {
     if (!code) {
       return
     }
-    const input = document.getElementById("promotion-input") as HTMLInputElement
+    const input = document.getElementById("promotion-input")
     const codes = promotions
-      .filter((p) => p.code !== undefined)
-      .map((p) => p.code!)
+      .map((p) => p.code)
+      .filter((code) => code !== undefined)
     codes.push(code.toString())
 
     try {
@@ -54,7 +54,7 @@ const DiscountCode: React.FC<DiscountCodeProps> = ({ cart }) => {
       setErrorMessage(e instanceof Error ? e.message : String(e))
     }
 
-    if (input) {
+    if (input instanceof HTMLInputElement) {
       input.value = ""
     }
   }

@@ -34,7 +34,10 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
       }
     }, [type, showPassword])
 
-    useImperativeHandle(ref, () => inputRef.current!)
+    useImperativeHandle<HTMLInputElement | null, HTMLInputElement | null>(
+      ref,
+      () => inputRef.current
+    )
 
     return (
       <div className="flex flex-col w-full">

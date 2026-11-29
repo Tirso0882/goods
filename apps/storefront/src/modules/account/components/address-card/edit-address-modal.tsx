@@ -15,6 +15,13 @@ import { Button, Heading, Text, clx } from "@modules/common/components/ui"
 import Spinner from "@modules/common/icons/spinner"
 import React, { useActionState, useEffect, useState } from "react"
 
+type AddressFormState = { success: boolean; error: string | null }
+
+const initialAddressFormState: AddressFormState = {
+  success: false,
+  error: null,
+}
+
 type EditAddressProps = {
   region: HttpTypes.StoreRegion
   address: HttpTypes.StoreCustomerAddress
@@ -30,10 +37,10 @@ const EditAddress: React.FC<EditAddressProps> = ({
   const [successState, setSuccessState] = useState(false)
   const { state, open, close: closeModal } = useToggleState(false)
 
-  const [formState, formAction] = useActionState(updateCustomerAddress, {
-    success: false,
-    error: null,
-  } as { success: boolean; error: string | null })
+  const [formState, formAction] = useActionState(
+    updateCustomerAddress,
+    initialAddressFormState
+  )
 
   const close = () => {
     setSuccessState(false)

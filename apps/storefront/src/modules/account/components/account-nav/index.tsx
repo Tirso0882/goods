@@ -18,7 +18,7 @@ const AccountNav = ({
   customer: HttpTypes.StoreCustomer | null
 }) => {
   const route = usePathname()
-  const { countryCode } = useParams() as { countryCode: string }
+  const { countryCode } = useParams<{ countryCode: string }>()
 
   const handleLogout = async () => {
     await signout(countryCode)
@@ -117,7 +117,7 @@ const AccountNav = ({
               <li>
                 <AccountNavLink
                   href="/account"
-                  route={route!}
+                  route={route}
                   data-testid="overview-link"
                 >
                   Overview
@@ -126,7 +126,7 @@ const AccountNav = ({
               <li>
                 <AccountNavLink
                   href="/account/profile"
-                  route={route!}
+                  route={route}
                   data-testid="profile-link"
                 >
                   Profile
@@ -135,7 +135,7 @@ const AccountNav = ({
               <li>
                 <AccountNavLink
                   href="/account/addresses"
-                  route={route!}
+                  route={route}
                   data-testid="addresses-link"
                 >
                   Addresses
@@ -144,7 +144,7 @@ const AccountNav = ({
               <li>
                 <AccountNavLink
                   href="/account/orders"
-                  route={route!}
+                  route={route}
                   data-testid="orders-link"
                 >
                   Orders
