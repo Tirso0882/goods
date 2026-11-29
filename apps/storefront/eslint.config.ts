@@ -1,6 +1,7 @@
 // The storefront's lint: Next's rules and the coding standards' TypeScript rules.
 import { createRequire } from "node:module"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 
 import { FlatCompat } from "@eslint/eslintrc"
 import { defineConfig } from "eslint/config"
@@ -11,7 +12,7 @@ import { codingStandards } from "../../eslint.config"
 // it. Its plugins are its own dependencies, so they resolve from its folder.
 const nextConfig = createRequire(import.meta.url).resolve("eslint-config-next")
 const compat = new FlatCompat({
-  baseDirectory: import.meta.dirname,
+  baseDirectory: path.dirname(fileURLToPath(import.meta.url)),
   resolvePluginsRelativeTo: path.dirname(nextConfig),
 })
 
