@@ -23,8 +23,8 @@ Where a tool enforces a rule (Prettier, ESLint, ruff, mypy, TypeScript), the too
 
 - Comments say why, not what: the constraint, the decision or the trap. Name the ADR or the doc when one holds the reason (`see ADR 0020`, `docs/design.md#budgets`).
 - Plain words and short sentences, in the voice of the existing code: "A URL, not key=value: the service's settings take only URLs."
-- Every module starts with a docstring or comment saying what it is for. Public functions and types get a one-line doc comment when the name doesn't say it all.
-- No commented-out code. A TODO names the gap and why it's left for now, with an issue number when there is one.
+- Every TypeScript module starts with a comment saying what it is for. Public functions and types get a one-line doc comment when the name doesn't say it all.
+- In TypeScript, no commented-out code, and a TODO has an issue number when there is one. A TODO names the gap and why it's left for now.
 - A change in behaviour that a runbook or `docs/design.md` describes updates that doc in the same branch, as a `docs(...)` commit.
 
 ## TypeScript
@@ -41,14 +41,14 @@ Formatting is Prettier's: no semicolons, trailing commas, and in `apps/backend` 
 
 ## Python
 
-ruff (`E, W, F, I, B, UP, SIM, RUF, S, PT, TID`) and mypy `--strict` are the authority. Python 3.12, 100 columns.
+ruff and mypy `--strict` are the authority, with `scripts/check-suppression-reasons.sh` for the reason after a `noqa` or `type: ignore`. Python 3.12, 100 columns. Ruff checks the module docstrings, commented-out code, the issue link of a TODO, and the banned imports: provider SDK clients (ADR 0009), `unittest.mock`, and FastAPI and `os.environ` in `agent-core` (ADR 0019).
 
-- **Fully typed.** No `Any` in a public signature, no `# type: ignore` or `# noqa` without a comment saying why it's right.
+- **Fully typed.** No `Any` in a public signature.
 - **Data as frozen dataclasses or pydantic models**, states as `Literal` unions, as in `agent_core.cases`.
 - **Errors are specific types** with a docstring, subclassing the closest built-in (`CaseNotFoundError(LookupError)`), and carry the data a caller needs.
 - **SQL is parameterised.** Identifiers go through `psycopg.sql.Identifier`. Never build SQL with f-strings.
 - **Async all the way** in the agent service and core: no blocking calls on the event loop.
-- `agent-core` is a library: no FastAPI, no settings, no environment reads. `apps/agent` is the shell that wires it up.
+- `agent-core` is a library: no settings of its own. `apps/agent` is the shell that wires it up.
 
 ## Tests
 
