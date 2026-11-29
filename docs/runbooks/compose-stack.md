@@ -152,7 +152,7 @@ A failed turn whose message reached the agent keeps it in the case, unanswered. 
 
 The agent answers "where is my order?" (J1) through the commerce port: Medusa's support routes at `http://backend:9000/support`, with `AGENT_SUPPORT_SECRET`, which the backend checks and the agent sends. Without it the routes refuse every call, and the agent ends the turn with an error. The agent has two tools, `verify_shopper` and `get_order`. Both read: no tool can change the store.
 
-To check it, open a seeded order in the Admin and note its number, its email and its shipping postcode. Ask the chat where that order is, in English and then in Polish, and give the three when asked. The reply names the order's status, items, shipping method and tracking, and says so when a return, exchange or replacement is under way. A wrong postcode gets the same reply as an unknown order number, and the sixth failed attempt in a case says verification is locked.
+To check it, open a seeded order in the Admin and note its number, its email and its shipping postcode. Ask the chat where that order is, in English and then in Polish, and give the three when asked. The reply names the order's status, items, shipping method and tracking, and says so when a return, exchange or replacement is under way. A wrong postcode gets the same reply as an unknown order number. After 5 failed attempts in a case, or for an email address within 24 hours, the next attempt says verification is locked, even with the right details.
 
 Every tool call and every verification attempt is in the agent database, with the turn's correlation ID. Emails and postcodes are recorded as `[redacted]`, and the grant only in `verifications."grant"`:
 
