@@ -13,8 +13,12 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-# Atomic groups, so a code can't backtrack to a shorter one and pass.
-noqa='#[ \t]*noqa:(?>[ \t]*[A-Z]+[0-9]+(?:[ \t]*,[ \t]*[A-Z]+[0-9]+)*)(?![ \t]+-[ \t]+\S)'
+# The forms ruff honours: `noqa` in any case, a file's `ruff: noqa` or
+# `flake8: noqa`, spaces around the colons, and codes split by commas or
+# spaces. Atomic groups, so a code can't backtrack to a shorter one and pass.
+code='[A-Z]+[0-9]+'
+noqa='#[ \t]*(?:(?:ruff|flake8)[ \t]*:[ \t]*)?(?i:noqa)[ \t]*:'
+noqa+='(?>[ \t]*'$code'(?:(?:[ \t]*,[ \t]*|[ \t]+)'$code')*)(?![ \t]+-[ \t]+\S)'
 type_ignore='#[ \t]*type:[ \t]*ignore\[[^\]]*\](?![ \t]*#[ \t]*\S)'
 
 if (($#)); then
