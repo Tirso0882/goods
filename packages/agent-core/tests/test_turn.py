@@ -11,12 +11,11 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from agent_core import (
+    AGENT_FAILURE_REPLY,
     CaseNotFoundError,
     FakeCommercePort,
     ScriptedChatModel,
-    ScriptExhaustedError,
     SupportAgent,
-    TurnFailedError,
 )
 
 
@@ -91,26 +90,35 @@ async def test_a_turn_on_an_unknown_case_is_refused(database_url: str) -> None:
         await agent.take_turn(uuid4(), "Hello?", correlation_id=uuid4())
 
 
-async def test_a_turn_that_fails_leaves_the_case_open(database_url: str) -> None:
+async def test_a_turn_that_fails_keeps_the_message_and_hands_the_case_off(
+    database_url: str,
+) -> None:
     agent = SupportAgent(database_url, ScriptedChatModel(["Only reply"]), FakeCommercePort())
     first = await agent.open_case("Hi", correlation_id=uuid4())
 
-    with pytest.raises(TurnFailedError) as failure:
-        await agent.take_turn(first.case_id, "Still there?", correlation_id=uuid4())
+    turn = await agent.take_turn(first.case_id, "Still there?", correlation_id=uuid4())
 
-    assert isinstance(failure.value.__cause__, ScriptExhaustedError)
-    assert failure.value.case_id == first.case_id
-    assert (await agent.case(first.case_id)).status == "open"
-    assert [m.content for m in await agent.messages(first.case_id)][-1] == "Still there?"
+    assert turn.case_id == first.case_id
+    assert turn.reply.content == AGENT_FAILURE_REPLY
+    assert (await agent.case(first.case_id)).status == "handed_off"
+    assert [m.content for m in await agent.messages(first.case_id)][-2:] == [
+        "Still there?",
+        AGENT_FAILURE_REPLY,
+    ]
 
 
-async def test_a_retry_answers_the_unanswered_message_without_storing_it_again(
+async def test_a_retry_answers_a_message_left_unanswered_without_storing_it_again(
     database_url: str,
 ) -> None:
     agent = SupportAgent(database_url, ScriptedChatModel(["First reply"]), FakeCommercePort())
     first = await agent.open_case("Hi", correlation_id=uuid4())
-    with pytest.raises(TurnFailedError):
-        await agent.take_turn(first.case_id, "Order 1001", correlation_id=uuid4())
+    # The turn was cut short after the message was stored, such as by a crash.
+    async with await psycopg.AsyncConnection.connect(database_url) as conn:
+        await conn.execute(
+            "INSERT INTO messages (id, case_id, role, content, correlation_id, actor)"
+            " VALUES (%s, %s, 'shopper', 'Order 1001', %s, 'shopper')",
+            (uuid4(), first.case_id, uuid4()),
+        )
     model = ScriptedChatModel(["Your order has shipped."], record=True)
 
     retried = await SupportAgent(database_url, model, FakeCommercePort()).take_turn(
@@ -165,12 +173,12 @@ async def test_a_retry_of_a_message_that_never_arrived_stores_it_once(database_u
     ]
 
 
-async def test_a_first_message_that_fails_still_leaves_a_case_to_retry(database_url: str) -> None:
+async def test_a_first_message_that_fails_still_leaves_its_case_handed_off(
+    database_url: str,
+) -> None:
     agent = SupportAgent(database_url, ScriptedChatModel([]), FakeCommercePort())
 
-    with pytest.raises(TurnFailedError) as failure:
-        await agent.open_case("Hi", correlation_id=uuid4())
+    turn = await agent.open_case("Hi", correlation_id=uuid4())
 
-    case_id = failure.value.case_id
-    assert (await agent.case(case_id)).status == "open"
-    assert [m.content for m in await agent.messages(case_id)] == ["Hi"]
+    assert (await agent.case(turn.case_id)).status == "handed_off"
+    assert [m.content for m in await agent.messages(turn.case_id)] == ["Hi", AGENT_FAILURE_REPLY]

@@ -2,6 +2,12 @@
 
 The messages table is the only source of the conversation (ADR 0020): a turn
 rebuilds the history from it, never from anything the caller sends.
+
+A case is `open` between turns and `agent_working` during one. `handed_off`
+and `resolved` are terminal: a message after them belongs to a new case. A
+`failed` case is always handed off at once. An open case with no activity for
+24 hours is resolved when its next message arrives; there is no background job
+(docs/design.md, "Support case states").
 """
 
 from dataclasses import dataclass
@@ -11,6 +17,8 @@ from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import class_row
+
+from agent_core.handoff import HANDOFF_PRIORITY, HandoffPriority, HandoffReason
 
 Role = Literal["shopper", "agent", "system"]
 CaseStatus = Literal[
@@ -22,8 +30,21 @@ class CaseNotFoundError(LookupError):
     """No support case has this ID."""
 
 
+TERMINAL: frozenset[CaseStatus] = frozenset({"handed_off", "resolved"})
+# An open case with no activity for this long is resolved by its next message.
+IDLE_HOURS = 24
+
+
 class CaseNotOpenError(RuntimeError):
-    """The case can't take a message now: a turn is running, or it is closed."""
+    """The case can't take a message now: a turn is running on it."""
+
+    def __init__(self, status: CaseStatus) -> None:
+        super().__init__(f"the case is {status}")
+        self.status = status
+
+
+class CaseClosedError(RuntimeError):
+    """The case is handed off or resolved: a new message needs a new case."""
 
     def __init__(self, status: CaseStatus) -> None:
         super().__init__(f"the case is {status}")
@@ -53,6 +74,21 @@ class SupportCase:
     status: CaseStatus
     created_at: datetime
     last_activity_at: datetime
+    # Set when the case is handed off.
+    handoff_reason: HandoffReason | None
+    handoff_priority: HandoffPriority | None
+    complaint: bool
+
+
+@dataclass(frozen=True)
+class HandedOffCase:
+    """A case waiting for a person, as the operator lists them."""
+
+    id: UUID
+    reason: HandoffReason
+    priority: HandoffPriority
+    complaint: bool
+    handed_off_at: datetime
 
 
 class SupportCases:
@@ -79,7 +115,8 @@ class SupportCases:
         async with await self._connect() as conn:
             cursor = conn.cursor(row_factory=class_row(SupportCase))
             await cursor.execute(
-                "SELECT id, status, created_at, last_activity_at FROM support_cases WHERE id = %s",
+                "SELECT id, status, created_at, last_activity_at, handoff_reason,"
+                " handoff_priority, complaint FROM support_cases WHERE id = %s",
                 (case_id,),
             )
             case = await cursor.fetchone()
@@ -106,22 +143,19 @@ class SupportCases:
 
         With `retry`, the shopper is sending again a message whose reply they
         never saw, so it is stored only if it never arrived. If it was
-        answered, the stored reply is returned and the case is left as it was.
+        answered, the stored reply is returned and the case is left as it was,
+        even if that reply closed it.
+
+        Raises `CaseNotOpenError` while a turn runs, and `CaseClosedError`
+        when the case is closed, or has been idle so long that this message
+        resolves it.
         """
         async with await self._connect() as conn:
-            cursor = await conn.execute(
-                "SELECT status FROM support_cases WHERE id = %s FOR UPDATE", (case_id,)
-            )
-            row = await cursor.fetchone()
-            if row is None:
-                raise CaseNotFoundError(case_id)
-            status: CaseStatus = row[0]  # type: ignore[assignment]
-            if status != "open":
+            status, idle = await self._lock(conn, case_id)
+            if status == "agent_working":
                 raise CaseNotOpenError(status)
             last, before_last = await self._last_two(conn, case_id)
-            if retry and last and last.role == "shopper" and last.content == content:
-                pass  # It arrived and failed: answer it again.
-            elif (
+            if (
                 retry
                 and last
                 and before_last
@@ -130,7 +164,15 @@ class SupportCases:
                 and before_last.content == content
             ):
                 return BegunTurn(history=[], answered=last)
-            else:
+            if status == "open" and idle:
+                await self._close(conn, case_id, "resolved", "inactive")
+                status = "resolved"
+            if status != "open":
+                # Committed first, so an idle case stays resolved.
+                await conn.commit()
+                raise CaseClosedError(status)
+            if not (retry and last and last.role == "shopper" and last.content == content):
+                # Unless it arrived and failed, and is now answered again.
                 await self._insert(conn, case_id, "shopper", content, correlation_id)
             await self._set_status(conn, case_id, "agent_working")
         return BegunTurn(history=await self.messages(case_id), answered=None)
@@ -142,13 +184,108 @@ class SupportCases:
             await self._set_status(conn, case_id, "open")
         return message
 
-    async def abandon_turn(self, case_id: UUID) -> None:
-        """Returns the case to `open` after a turn that produced no reply.
+    async def hand_off_turn(
+        self, case_id: UUID, reason: HandoffReason, reply: str, correlation_id: UUID
+    ) -> Message:
+        """Ends the turn by handing the case off, with the shopper's fixed reply."""
+        async with await self._connect() as conn:
+            return await self._hand_off(conn, case_id, reason, reply, correlation_id)
 
-        A stopgap until the `failed` state and its handoff exist.
+    async def fail_turn(
+        self, case_id: UUID, reason: HandoffReason, reply: str, correlation_id: UUID
+    ) -> Message:
+        """Marks the case `failed`, then hands it off: a failed case never just disappears."""
+        async with await self._connect() as conn:
+            await self._set_status(conn, case_id, "failed")
+            return await self._hand_off(conn, case_id, reason, reply, correlation_id)
+
+    async def abandon_turn(self, case_id: UUID) -> None:
+        """Returns the case to `open` after a turn cut short, such as by a cancelled request.
+
+        Its message stays, for a retry.
         """
         async with await self._connect() as conn:
             await self._set_status(conn, case_id, "open")
+
+    async def request_handoff(
+        self, case_id: UUID, reason: HandoffReason, reply: str, correlation_id: UUID
+    ) -> tuple[CaseStatus, Message]:
+        """Hands an open case off outside a turn, as the shopper asked.
+
+        On a case already handed off it changes nothing and returns the last
+        reply. Raises `CaseNotOpenError` while a turn runs, and
+        `CaseClosedError` on a resolved case.
+        """
+        async with await self._connect() as conn:
+            status, _ = await self._lock(conn, case_id)
+            if status == "agent_working":
+                raise CaseNotOpenError(status)
+            if status == "handed_off":
+                last, _ = await self._last_two(conn, case_id)
+                if last is not None and last.role == "agent":
+                    return status, last
+            if status != "open" and status != "handed_off":
+                raise CaseClosedError(status)
+            message = await self._hand_off(conn, case_id, reason, reply, correlation_id)
+        return "handed_off", message
+
+    async def handed_off(self) -> list[HandedOffCase]:
+        """Every case waiting for a person: the most urgent first, then the oldest."""
+        async with await self._connect() as conn:
+            cursor = conn.cursor(row_factory=class_row(HandedOffCase))
+            await cursor.execute(
+                "SELECT id, handoff_reason AS reason, handoff_priority AS priority, complaint,"
+                " closed_at AS handed_off_at FROM support_cases"
+                " WHERE status = 'handed_off' ORDER BY handoff_priority, closed_at, id"
+            )
+            return await cursor.fetchall()
+
+    @staticmethod
+    async def _lock(
+        conn: psycopg.AsyncConnection[tuple[object, ...]], case_id: UUID
+    ) -> tuple[CaseStatus, bool]:
+        """Locks the case for this transaction: its status, and whether it has gone idle."""
+        cursor = await conn.execute(
+            "SELECT status, last_activity_at < now() - make_interval(hours => %s)"
+            " FROM support_cases WHERE id = %s FOR UPDATE",
+            (IDLE_HOURS, case_id),
+        )
+        row = await cursor.fetchone()
+        if row is None:
+            raise CaseNotFoundError(case_id)
+        status: CaseStatus = row[0]  # type: ignore[assignment]  # the table's CHECK holds it to CaseStatus
+        return status, bool(row[1])
+
+    async def _hand_off(
+        self,
+        conn: psycopg.AsyncConnection[tuple[object, ...]],
+        case_id: UUID,
+        reason: HandoffReason,
+        reply: str,
+        correlation_id: UUID,
+    ) -> Message:
+        message = await self._insert(conn, case_id, "agent", reply, correlation_id)
+        await conn.execute(
+            "UPDATE support_cases SET handoff_reason = %s, handoff_priority = %s,"
+            " complaint = complaint OR %s WHERE id = %s",
+            (reason, HANDOFF_PRIORITY[reason], reason == "complaint", case_id),
+        )
+        await self._close(conn, case_id, "handed_off", reason)
+        return message
+
+    @staticmethod
+    async def _close(
+        conn: psycopg.AsyncConnection[tuple[object, ...]],
+        case_id: UUID,
+        status: CaseStatus,
+        close_reason: str,
+    ) -> None:
+        # The activity stays as it was: closing a case is not the shopper's doing.
+        await conn.execute(
+            "UPDATE support_cases SET status = %s, closed_at = now(), close_reason = %s,"
+            " updated_at = now() WHERE id = %s",
+            (status, close_reason, case_id),
+        )
 
     @staticmethod
     async def _last_two(

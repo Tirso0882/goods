@@ -1,7 +1,8 @@
 """The agent's tools, and the wrapper that runs every call to them.
 
 `verify_shopper` and `get_order` are typed clients of the commerce port. Both
-read: no tool can change anything in the store.
+read: no tool can change anything in the store. `hand_off_to_human` writes only
+to the agent database.
 
 The wrapper, not the tool, does what the model must not decide:
 
@@ -12,6 +13,8 @@ The wrapper, not the tool, does what the model must not decide:
 - It retries a store that doesn't answer, up to 3 times.
 - It ends the turn with a fixed reply when the store refuses a proof, locks
   verification or can't be reached, so those replies never depend on the model.
+- It hands the case off for the model's reason, and itself when verification
+  is locked. The priority comes from the reason, in code.
 - It wraps every result as data, and records every call and every attempt.
 """
 
@@ -29,6 +32,12 @@ from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from agent_core.handoff import (
+    HANDOFF_PRIORITY,
+    VERIFICATION_LOCKED_REPLY,
+    HandOffError,
+    ModelHandoffReason,
+)
 from agent_core.port import (
     CommercePort,
     GrantInvalidError,
@@ -56,12 +65,6 @@ VERIFICATION_FAILED_REPLY = (
     "Nie udało mi się potwierdzić tych danych. Sprawdź adres e-mail, numer zamówienia "
     "i kod pocztowy dostawy, i spróbuj ponownie."
 )
-VERIFICATION_LOCKED_REPLY = (
-    "Verification is locked for this conversation after too many failed attempts, "
-    "so I can't check an order here. A person can help you instead.\n\n"
-    "Weryfikacja w tej rozmowie jest zablokowana po zbyt wielu nieudanych próbach, "
-    "więc nie mogę tu sprawdzić zamówienia. Zamiast tego może Ci pomóc pracownik sklepu."
-)
 STORE_UNAVAILABLE_REPLY = (
     "Sorry, I can't check the order right now. Please try again later, "
     "or I can pass this conversation to a person.\n\n"
@@ -86,6 +89,17 @@ class VerifyShopperArguments(_Arguments):
 class GetOrderArguments(_Arguments):
     order_number: str = Field(
         min_length=1, max_length=32, description="The number of an order already verified."
+    )
+
+
+class HandOffToHumanArguments(_Arguments):
+    # Only the model-set reasons: a code-set one fails the schema like any other value.
+    reason: ModelHandoffReason = Field(
+        description="complaint: the shopper is upset or complains. "
+        "order_problem: the order looks wrong to the shopper, such as missing or late. "
+        "wants_human: the shopper asks for a person. "
+        "policy_question: a question about returns, shipping rules or care. "
+        "out_of_scope: a store request you can't do, such as a cancellation."
     )
 
 
@@ -125,10 +139,18 @@ TOOLS: list[BaseTool] = [
         "and tracking. The order must have been verified with verify_shopper.",
         GetOrderArguments,
     ),
+    _declare(
+        "hand_off_to_human",
+        "Passes the conversation to a person, who replies to the shopper by email. "
+        "Call it when the shopper accepts your offer of a person, asks for one, or complains. "
+        "Never call it for a request unrelated to the store: refuse that politely instead.",
+        HandOffToHumanArguments,
+    ),
 ]
 _SCHEMAS: dict[str, type[_Arguments]] = {
     "verify_shopper": VerifyShopperArguments,
     "get_order": GetOrderArguments,
+    "hand_off_to_human": HandOffToHumanArguments,
 }
 
 _REDACTED = "[redacted]"
@@ -209,8 +231,18 @@ class ToolWrapper(AgentMiddleware[AgentState[Any], TurnContext, Any]):
             return await self._schema_failure(call, _describe(error))
         if isinstance(arguments, VerifyShopperArguments):
             return await self._verify_shopper(call, arguments)
-        assert isinstance(arguments, GetOrderArguments)  # noqa: S101 - the schemas are these two
+        if isinstance(arguments, HandOffToHumanArguments):
+            return await self._hand_off(call, arguments)
+        assert isinstance(arguments, GetOrderArguments)  # noqa: S101 - the schemas are these three
         return await self._get_order(call, arguments)
+
+    @staticmethod
+    async def _hand_off(call: "_Call", arguments: HandOffToHumanArguments) -> ToolMessage:
+        reason = arguments.reason
+        await call.record(
+            "succeeded", {"reason": reason, "priority": HANDOFF_PRIORITY[reason]}, attempts=1
+        )
+        raise HandOffError(reason)
 
     async def _schema_failure(self, call: "_Call", detail: str) -> ToolMessage:
         result = {"error": "invalid_arguments", "detail": detail}
@@ -262,7 +294,8 @@ class ToolWrapper(AgentMiddleware[AgentState[Any], TurnContext, Any]):
                 raise EndTurnError(VERIFICATION_FAILED_REPLY)
             case VerificationLockedError():
                 await attempt("locked", "failed", {"outcome": "verification_locked"})
-                raise EndTurnError(VERIFICATION_LOCKED_REPLY)
+                # Possible guessing: code hands the case off, at P1.
+                raise HandOffError("verification_locked", VERIFICATION_LOCKED_REPLY)
             case _Unavailable():
                 await attempt("unavailable", "failed", {"error": "store_unavailable"})
                 raise EndTurnError(STORE_UNAVAILABLE_REPLY)
