@@ -150,6 +150,15 @@ def test_a_value_under_a_personal_data_key_is_masked(key: str) -> None:
     assert "anything at all" not in json.dumps(masked)
 
 
+@pytest.mark.parametrize(
+    ("key", "number"), [("postcode", 10115), ("phone", 600700800), ("password", 1234)]
+)
+def test_a_number_under_a_personal_data_or_secret_key_is_masked(key: str, number: int) -> None:
+    masked = mask({key: number})
+
+    assert str(number) not in json.dumps(masked)
+
+
 def test_a_tool_call_keeps_its_tool_name() -> None:
     call = {"name": "verify_shopper", "args": {"order_number": "1042"}, "type": "tool_call"}
 

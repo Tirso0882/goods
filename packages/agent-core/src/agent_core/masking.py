@@ -212,7 +212,9 @@ def mask(value: object) -> object:
 
 
 def _mask_item(key: str, value: object) -> object:
-    if value is None or isinstance(value, bool | int | float):
+    # No data to mask. A number is masked under a key that names personal data,
+    # since a postcode or a phone number can come as one.
+    if value is None or isinstance(value, bool):
         return value
     if key == "name" and isinstance(value, str) and _TOOL_NAME.fullmatch(value):
         return value
