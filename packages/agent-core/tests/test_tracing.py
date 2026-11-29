@@ -6,6 +6,7 @@ so these check exactly what would leave the stack.
 
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -213,6 +214,22 @@ async def test_no_personal_data_leaves_in_the_message_arguments_results_or_reply
     # What the trace is followed by stays.
     assert "1042" in sent
     assert "TRACK-1042" in sent
+
+
+async def test_personal_data_in_a_tool_result_is_masked(
+    database_url: str, tracing: LangfuseTracing, exporter: InMemorySpanExporter
+) -> None:
+    # The port carries no personal data, but a store's free text could.
+    noted = ANNA.order.model_copy(
+        update={"shipping_method": "Courier, the driver calls +48 600 700 800"}
+    )
+    port = FakeCommercePort(orders=[replace(ANNA, order=noted)])
+
+    await order_status_agent(database_url, tracing, port).open_case("Where is it?", uuid4())
+
+    sent = everything_sent(exported(tracing, exporter))
+    assert "the driver calls [phone]" in sent
+    assert "600 700 800" not in sent
 
 
 async def test_no_verification_grant_leaves(
