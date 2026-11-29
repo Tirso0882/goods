@@ -15,10 +15,11 @@
 # --compose also checks the support chat's route from outside, against the
 # Compose stack (docs/runbooks/compose-stack.md#smoke-test): a message without
 # a Turnstile token is refused, one message makes the round trip and is still
-# there after a reload, and traffic over the rate limit is refused. Its own
-# traffic would lock the next run out, so it clears the chat's rate-limit
-# counters in the stack's Redis before and after. Run it from a clone of the
-# repo, with `docker compose` able to reach the stack.
+# there after a reload, the "talk to a person" button hands the case off, and
+# traffic over the rate limit is refused. Its own traffic would lock the next
+# run out, so it clears the chat's rate-limit counters in the stack's Redis
+# before and after. Run it from a clone of the repo, with `docker compose` able
+# to reach the stack.
 set -euo pipefail
 
 COMPOSE=false
@@ -144,6 +145,20 @@ if $COMPOSE; then
       <<<"$history" >/dev/null || { echo "history after a reload: $history"; return 1; }
   }
 
+  # The "talk to a person" button hands the case off with no model call, and
+  # the next message opens a new case, so it needs the check again.
+  chat_hands_off() {
+    local status
+    echo >>"$JARS/sent"
+    status=$(curl -sS --max-time 10 -b "$JARS/round-trip" -c "$JARS/round-trip" -X POST \
+      -o "$JARS/body" -w '%{http_code}' "$STOREFRONT/api/chat/handoff")
+    expect 200 - "talk to a person" "$status" || return
+    jq -e '.status == "handed_off" and (.reply.content | test("within 1 business day"))' \
+      "$JARS/body" >/dev/null || { echo "handoff: $(cat "$JARS/body")"; return 1; }
+    status=$(chat_post round-trip '{"message":"Smoke test: after the handoff"}')
+    expect 403 turnstile_required "message after the handoff, without a token" "$status"
+  }
+
   # Refused messages count too, so a bot without a token can't flood the route.
   chat_refuses_over_limit() {
     local status
@@ -168,6 +183,8 @@ if $COMPOSE; then
   if clear_chat_limits; then
     chat_check "chat refuses a first message without a Turnstile token" chat_refuses_without_token
     chat_check "chat answers a message and keeps it after a reload" chat_round_trip
+    chat_check "chat hands a case off to a person, and the next message opens a new one" \
+      chat_hands_off
     chat_check "chat refuses message $((CHAT_MESSAGE_LIMIT + 1)) from one IP" chat_refuses_over_limit
     clear_chat_limits || failed=1
   else
