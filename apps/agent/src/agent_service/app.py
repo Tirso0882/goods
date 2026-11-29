@@ -9,21 +9,22 @@ from typing import Annotated
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, status
 from fastapi.responses import JSONResponse
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel, Field
 
 from agent_core import (
+    CaseClosedError,
     CaseNotFoundError,
     CaseNotOpenError,
+    CaseStatus,
     CommercePort,
     HttpCommercePort,
     Message,
     Role,
     SupportAgent,
     Turn,
-    TurnFailedError,
 )
 from agent_service.model import chat_model, proxy_answers
 from agent_service.settings import MIN_SECRET_LENGTH, Settings
@@ -79,15 +80,24 @@ class MessageOut(BaseModel):
 class TurnOut(BaseModel):
     case_id: UUID
     reply: MessageOut
+    # The case's status after the turn: `open`, or `handed_off`.
+    status: CaseStatus
 
     @classmethod
     def of(cls, turn: Turn) -> "TurnOut":
-        return cls(case_id=turn.case_id, reply=MessageOut.of(turn.reply))
+        return cls(case_id=turn.case_id, reply=MessageOut.of(turn.reply), status=turn.status)
 
 
 class MessagesOut(BaseModel):
     case_id: UUID
+    status: CaseStatus
     messages: list[MessageOut]
+
+
+def closed(error: CaseClosedError) -> HTTPException:
+    # 410: the case takes no more messages, and the storefront opens the next
+    # one itself, through its Turnstile check and its limit on new cases.
+    return HTTPException(status.HTTP_410_GONE, f"case is {error.status}")
 
 
 def require_storefront_secret(settings: Settings) -> Callable[[str | None], None]:
@@ -121,20 +131,40 @@ def case_routes(settings: Settings, agent: SupportAgent) -> APIRouter:
         case_id: UUID, body: ShopperMessageOnCase, correlation_id: CorrelationId
     ) -> TurnOut:
         try:
-            turn = await agent.take_turn(case_id, body.message, correlation_id, retry=body.retry)
+            turn = await agent.take_turn(
+                case_id, body.message, correlation_id, retry=body.retry, open_new_case=False
+            )
         except CaseNotFoundError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such case") from None
         except CaseNotOpenError as error:
             raise HTTPException(status.HTTP_409_CONFLICT, f"case is {error.status}") from None
+        except CaseClosedError as error:
+            raise closed(error) from None
         return TurnOut.of(turn)
 
     @router.get("/cases/{case_id}/messages")
     async def read_messages(case_id: UUID) -> MessagesOut:
         try:
+            case = await agent.case(case_id)
             messages = await agent.messages(case_id)
         except CaseNotFoundError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such case") from None
-        return MessagesOut(case_id=case_id, messages=[MessageOut.of(m) for m in messages])
+        return MessagesOut(
+            case_id=case_id, status=case.status, messages=[MessageOut.of(m) for m in messages]
+        )
+
+    @router.post("/cases/{case_id}/handoff")
+    async def hand_off(case_id: UUID, correlation_id: CorrelationId) -> TurnOut:
+        """The "talk to a person" button: a handoff with no model call."""
+        try:
+            turn = await agent.hand_off(case_id, correlation_id)
+        except CaseNotFoundError:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no such case") from None
+        except CaseNotOpenError as error:
+            raise HTTPException(status.HTTP_409_CONFLICT, f"case is {error.status}") from None
+        except CaseClosedError as error:
+            raise closed(error) from None
+        return TurnOut.of(turn)
 
     return router
 
@@ -179,21 +209,6 @@ def create_app(
         return JSONResponse(
             {"status": "ok" if healthy else "unavailable", "checks": checks},
             status_code=200 if healthy else 503,
-        )
-
-    @app.exception_handler(TurnFailedError)
-    async def turn_failed(request: Request, error: Exception) -> JSONResponse:
-        # The case is named so a failed first message can be retried on it.
-        assert isinstance(error, TurnFailedError)  # noqa: S101 - registered for this type only
-        logger.error(
-            "turn %s on case %s failed",
-            request.headers.get("x-correlation-id"),
-            error.case_id,
-            exc_info=error.__cause__,
-        )
-        return JSONResponse(
-            {"detail": "the turn failed", "case_id": str(error.case_id)},
-            status_code=status.HTTP_502_BAD_GATEWAY,
         )
 
     app.include_router(case_routes(settings, agent))
