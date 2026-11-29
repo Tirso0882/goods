@@ -6,23 +6,21 @@ import {
   toShownMessage,
 } from "@lib/chat/agent-client"
 import {
-  CASE_COOKIE,
-  MIN_COOKIE_SECRET_LENGTH,
-  readCaseCookie,
-  signCaseCookie,
-} from "@lib/chat/case-cookie"
-import {
-  CLIENT_IP_HEADER,
-  clientIp,
-  readTrustedProxies,
-} from "@lib/chat/client-ip"
-import { ChatGuard, type ChatRefusal, readChatLimits } from "@lib/chat/guard"
-import { RedisRateLimiter } from "@lib/chat/rate-limit"
+  REFUSAL_STATUS,
+  chatGuard,
+  cookieSecret,
+  currentCase,
+  forgetCase,
+  json,
+  nextCaseCheck,
+  rememberCase,
+  turnstileSiteKey,
+} from "@lib/chat/chat-route"
+import { CLIENT_IP_HEADER, clientIp } from "@lib/chat/client-ip"
+import { type ChatRefusal } from "@lib/chat/guard"
 import { readTurnRequest } from "@lib/chat/turn"
-import { verifyTurnstileToken } from "@lib/chat/turnstile"
 import { randomUUID } from "crypto"
-import { cookies } from "next/headers"
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest } from "next/server"
 
 // The chat's only public door. The browser sends just the new message; the
 // case ID lives in a signed httpOnly cookie and the history in the agent's
@@ -33,85 +31,11 @@ import { NextRequest, NextResponse } from "next/server"
 // that passes and a place in the IP's limit on new cases (guard.ts). The IP
 // comes from X-Forwarded-For, read from the right as client-ip.ts explains,
 // so a client can't pick its own.
+//
+// A case handed off or resolved takes no more messages. Its history stays on
+// screen, and the next message opens a new case through the same check.
 
 export const dynamic = "force-dynamic"
-
-const cookieSecret = () => {
-  const secret = process.env.CHAT_COOKIE_SECRET ?? ""
-  return secret.length >= MIN_COOKIE_SECRET_LENGTH ? secret : null
-}
-
-const json = (body: unknown, status = 200, correlationId?: string) =>
-  NextResponse.json(body, {
-    status,
-    headers: {
-      "Cache-Control": "no-store",
-      ...(correlationId ? { "X-Correlation-ID": correlationId } : {}),
-    },
-  })
-
-// The public site key the widget renders the check with.
-const turnstileSiteKey = () => process.env.TURNSTILE_SITE_KEY ?? ""
-
-// Built on first use and kept: one Redis connection per server.
-let guard: { chatGuard: ChatGuard; trustedProxies: number } | null = null
-
-function chatGuard() {
-  if (guard) return guard
-  try {
-    // Every setting is read before the Redis connection is opened, so a wrong
-    // one refuses the chat without leaving a connection behind each request.
-    const limits = readChatLimits(process.env)
-    const trustedProxies = readTrustedProxies(process.env.CHAT_TRUSTED_PROXIES)
-    const secret = process.env.TURNSTILE_SECRET_KEY ?? ""
-    // Without the site key the widget can't render the check, and without
-    // the secret no token passes: either way no case could ever open.
-    if (!secret || !turnstileSiteKey()) {
-      throw new Error("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY must be set")
-    }
-    guard = {
-      chatGuard: new ChatGuard({
-        limiter: new RedisRateLimiter(
-          process.env.REDIS_URL || "redis://localhost:6379",
-          "goods:chat:rate:"
-        ),
-        limits,
-        verifyTurnstile: (token, remoteIp) =>
-          verifyTurnstileToken(token, { secret, remoteIp }),
-      }),
-      trustedProxies,
-    }
-    return guard
-  } catch (error) {
-    console.error("chat protection misconfigured:", error)
-    return null
-  }
-}
-
-const REFUSAL_STATUS: Record<ChatRefusal, number> = {
-  rate_limited: 429,
-  turnstile_required: 403,
-  turnstile_failed: 403,
-  chat_unavailable: 503,
-}
-
-async function currentCase(secret: string) {
-  return readCaseCookie((await cookies()).get(CASE_COOKIE)?.value, secret)
-}
-
-async function rememberCase(caseId: string, secret: string) {
-  ;(await cookies()).set(CASE_COOKIE, signCaseCookie(caseId, secret), {
-    httpOnly: true,
-    sameSite: "strict",
-    secure: process.env.NODE_ENV === "production",
-    path: "/api/chat",
-    maxAge: 60 * 60 * 24 * 7,
-  })
-}
-
-async function forgetCase() {
-  ;(await cookies()).delete({ name: CASE_COOKIE, path: "/api/chat" })
-}
 
 /** The current case's conversation, loaded from the agent. */
 export async function GET() {
@@ -124,8 +48,12 @@ export async function GET() {
   if (!caseId) return json(noCase)
 
   try {
-    const { messages } = await readMessages(caseId)
-    return json({ messages: messages.map(toShownMessage) })
+    const { status, messages } = await readMessages(caseId)
+    return json({
+      messages: messages.map(toShownMessage),
+      status,
+      ...nextCaseCheck(status),
+    })
   } catch (error) {
     if (error instanceof AgentError && error.status === 404) {
       // The agent no longer knows the case: start fresh next time.
@@ -181,7 +109,11 @@ export async function POST(request: NextRequest) {
       try {
         turn = await sendMessage(caseId, message, retry, correlationId)
       } catch (error) {
-        if (!(error instanceof AgentError && error.status === 404)) throw error
+        // An unknown case, or one that takes no more messages: open a new one.
+        const noCase =
+          error instanceof AgentError &&
+          (error.status === 404 || error.status === 410)
+        if (!noCase) throw error
       }
     }
     if (!turn) {
@@ -191,20 +123,16 @@ export async function POST(request: NextRequest) {
         turnstileToken
       )
       if (refused) return refuse(refused)
-      try {
-        turn = await openCase(message, correlationId)
-      } catch (error) {
-        // The case holds the failed message: a retry must answer it there,
-        // not open another case with the message again.
-        if (error instanceof AgentError && error.caseId) {
-          await rememberCase(error.caseId, secret)
-        }
-        throw error
-      }
+      turn = await openCase(message, correlationId)
       await rememberCase(turn.case_id, secret)
     }
     return json(
-      { reply: toShownMessage(turn.reply), correlation_id: correlationId },
+      {
+        reply: toShownMessage(turn.reply),
+        status: turn.status,
+        correlation_id: correlationId,
+        ...nextCaseCheck(turn.status),
+      },
       200,
       correlationId
     )

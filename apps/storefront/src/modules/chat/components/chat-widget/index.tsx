@@ -10,15 +10,33 @@ import {
   useExternalStoreRuntime,
 } from "@assistant-ui/react"
 import type { ShownMessage } from "@lib/chat/agent-client"
-import { describeTurnError, type ShownTurnError } from "@lib/chat/turn"
+import {
+  describeHandoffError,
+  describeTurnError,
+  type ShownTurnError,
+} from "@lib/chat/turn"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 // The support chat: a floating button on every page but checkout. The
 // conversation lives in the agent's database; this keeps only what is on
 // screen, and sends the server just the new message (ADR 0020).
+//
+// The "talk to a person" button hands the support case off with no model
+// call. A handed-off case takes no more messages: the next one opens a new
+// case, and passes the Turnstile check first, like any first message.
 
-// An error on screen. `retry` is the unanswered message a retry sends again.
-type ChatError = ShownTurnError & { retry?: string }
+// An error on screen. `retry` is the unanswered message a retry sends again;
+// `retryHandoff` says a retry asks for a person again.
+type ChatError = ShownTurnError & { retry?: string; retryHandoff?: true }
+
+// What the chat route answers with a reply, from a turn or a handoff.
+type ReplyBody = {
+  reply?: ShownMessage
+  status?: string
+  error?: string
+  correlation_id?: string
+  turnstile_site_key?: string
+}
 
 // Cloudflare Turnstile, rendered by its own script. The chat route checks the
 // token once per support case, on its first message.
@@ -95,6 +113,8 @@ function useSupportChat(enabled: boolean) {
   const [isLoading, setIsLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<ChatError | null>(null)
+  // The case is with a person: the button has nothing more to do.
+  const [handedOff, setHandedOff] = useState(false)
   // Set while the next message would open a support case: the key the
   // Turnstile check renders with. Its token goes with that message only.
   const [checkSiteKey, setCheckSiteKey] = useState<string | null>(null)
@@ -122,9 +142,11 @@ function useSupportChat(enabled: boolean) {
         if (!response.ok) throw new Error(String(response.status))
         const body = (await response.json()) as {
           messages: ShownMessage[]
+          status?: string
           turnstile_site_key?: string
         }
         setMessages(body.messages)
+        setHandedOff(body.status === "handed_off")
         setCheckSiteKey(body.turnstile_site_key || null)
       })
       .catch(() =>
@@ -161,12 +183,7 @@ function useSupportChat(enabled: boolean) {
             ...(token ? { turnstile_token: token } : {}),
           }),
         })
-        const body = (await response.json().catch(() => ({}))) as {
-          reply?: ShownMessage
-          error?: string
-          correlation_id?: string
-          turnstile_site_key?: string
-        }
+        const body = (await response.json().catch(() => ({}))) as ReplyBody
         const reply = body.reply
         if (!response.ok || !reply) {
           const shown = describeTurnError(body.error, body.correlation_id)
@@ -185,8 +202,9 @@ function useSupportChat(enabled: boolean) {
           return
         }
         setMessages((shown) => [...shown, reply])
-        // The case is open: its later messages need no check.
-        setCheckSiteKey(null)
+        setHandedOff(body.status === "handed_off")
+        // An open case's later messages need no check; a closed one's do.
+        setCheckSiteKey(body.turnstile_site_key || null)
       } catch {
         setError({ ...describeTurnError(undefined, undefined), retry: text })
       } finally {
@@ -210,9 +228,39 @@ function useSupportChat(enabled: boolean) {
     [runTurn]
   )
 
+  // The "talk to a person" button: no model call, and no message to store.
+  const talkToPerson = useCallback(async () => {
+    setError(null)
+    setIsRunning(true)
+    try {
+      const response = await fetch("/api/chat/handoff", { method: "POST" })
+      const body = (await response.json().catch(() => ({}))) as ReplyBody
+      const reply = body.reply
+      if (!response.ok || !reply) {
+        const shown = describeHandoffError(body.error, body.correlation_id)
+        setError({ ...shown, retryHandoff: shown.canRetry || undefined })
+        return
+      }
+      // A second press on a case already handed off returns the same reply.
+      setMessages((shown) =>
+        shown.some((m) => m.id === reply.id) ? shown : [...shown, reply]
+      )
+      setHandedOff(true)
+      setCheckSiteKey(body.turnstile_site_key || null)
+    } catch {
+      setError({
+        ...describeHandoffError(undefined, undefined),
+        retryHandoff: true,
+      })
+    } finally {
+      setIsRunning(false)
+    }
+  }, [])
+
   const retry = useCallback(() => {
-    if (error?.retry) void runTurn(error.retry)
-  }, [error, runTurn])
+    if (error?.retryHandoff) void talkToPerson()
+    else if (error?.retry) void runTurn(error.retry)
+  }, [error, runTurn, talkToPerson])
 
   // A first message, or its retry, waits for the check: without a token it
   // would only be refused, and still count against the shopper's limit.
@@ -234,7 +282,18 @@ function useSupportChat(enabled: boolean) {
         onError: onCheckError,
       }
     : null
-  return { runtime, error, retry, canRetry: !waitingForCheck, check }
+  // A person can take over only a conversation that has started.
+  const canTalkToPerson =
+    !isRunning && !isLoading && !handedOff && messages.length > 0
+  return {
+    runtime,
+    error,
+    retry,
+    canRetry: !waitingForCheck || Boolean(error?.retryHandoff),
+    check,
+    talkToPerson,
+    canTalkToPerson,
+  }
 }
 
 const UserMessage = () => (
@@ -303,12 +362,16 @@ function ChatPanel({
   canRetry,
   onRetry,
   onClose,
+  canTalkToPerson,
+  onTalkToPerson,
 }: {
   error: ChatError | null
   check: Check | null
   canRetry: boolean
   onRetry: () => void
   onClose: () => void
+  canTalkToPerson: boolean
+  onTalkToPerson: () => void
 }) {
   return (
     <section
@@ -327,6 +390,15 @@ function ChatPanel({
             You are chatting with an AI assistant, not a person. It can make
             mistakes.
           </p>
+          <button
+            type="button"
+            onClick={onTalkToPerson}
+            disabled={!canTalkToPerson}
+            data-testid="chat-talk-to-person"
+            className="mt-2 rounded-md border border-ui-border-base px-3 py-1 txt-compact-small-plus text-ui-fg-base hover:bg-ui-bg-subtle-hover disabled:opacity-50"
+          >
+            Talk to a person
+          </button>
         </div>
         <button
           type="button"
@@ -372,7 +444,7 @@ function ChatPanel({
                   </span>
                 </p>
               )}
-              {error.retry && (
+              {(error.retry || error.retryHandoff) && (
                 <button
                   type="button"
                   onClick={onRetry}
@@ -415,7 +487,15 @@ function ChatPanel({
 
 export default function ChatWidget() {
   const [open, setOpen] = useState(false)
-  const { runtime, error, retry, canRetry, check } = useSupportChat(open)
+  const {
+    runtime,
+    error,
+    retry,
+    canRetry,
+    check,
+    talkToPerson,
+    canTalkToPerson,
+  } = useSupportChat(open)
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
@@ -426,6 +506,8 @@ export default function ChatWidget() {
           canRetry={canRetry}
           onRetry={retry}
           onClose={() => setOpen(false)}
+          canTalkToPerson={canTalkToPerson}
+          onTalkToPerson={() => void talkToPerson()}
         />
       )}
       <button
