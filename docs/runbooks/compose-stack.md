@@ -200,6 +200,18 @@ docker compose exec postgres psql -U postgres -d agent \
 
 To check the button: open the chat, send a message, then press "Talk to a person". The reply says a person will reply by email within 1 business day, the button turns off, and the next message asks for the Turnstile check first.
 
+#### Traces
+
+With `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env`, the keys of a Langfuse Cloud EU project, every turn is sent to Langfuse as one trace. Without them, tracing is off: turns run the same, nothing is sent and nothing is logged about it. Set both or neither; one alone stops the agent at startup.
+
+A trace holds the turn's model calls and tool calls. Its trace ID is the turn's correlation ID without the dashes, the same ID as on the turn's rows in the agent database, and its session is the support case. To find a turn's trace, take a correlation ID from `tool_executions` or `messages` and open `https://cloud.langfuse.com/project/<project>/traces/<correlation ID without dashes>`.
+
+Everything is masked before it leaves the stack: emails, names, street addresses, postcodes and phone numbers become `[email]`, `[name]`, `[address]`, `[postcode]` and `[phone]`, and secrets and grants `[secret]`. Order numbers, tracking numbers, case IDs and tool names stay. The masking errs towards masking, so a five-digit or nine-digit number in a message can show as a postcode or a phone number.
+
+To check it, ask the chat about a seeded order as in Order status, with the email, the order number and the postcode, a name and a phone number in the message. In Langfuse, open the trace and check that the shopper's message, the tool arguments, the tool results and the reply hold none of them.
+
+The eval report's numbers come from the agent's own records, never from Langfuse.
+
 #### Turnstile and the rate limit
 
 The chat route refuses a message before it calls the agent when:

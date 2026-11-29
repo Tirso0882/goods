@@ -24,6 +24,7 @@ from agent_core.port import CommercePort
 from agent_core.prompt import SYSTEM_PROMPT_VERSION, SystemPrompt, system_prompt
 from agent_core.records import ToolExecution, Verification
 from agent_core.scripted_model import ScriptedChatModel, ScriptExhaustedError, tool_call
+from agent_core.tracing import LangfuseTracing, NoTracing, TracedTurn, Tracing
 
 __all__ = [
     "AGENT_FAILURE_REPLY",
@@ -41,7 +42,9 @@ __all__ = [
     "HandoffPriority",
     "HandoffReason",
     "HttpCommercePort",
+    "LangfuseTracing",
     "Message",
+    "NoTracing",
     "Role",
     "ScriptExhaustedError",
     "ScriptedChatModel",
@@ -49,6 +52,8 @@ __all__ = [
     "SupportCase",
     "SystemPrompt",
     "ToolExecution",
+    "TracedTurn",
+    "Tracing",
     "Turn",
     "Verification",
     "system_prompt",

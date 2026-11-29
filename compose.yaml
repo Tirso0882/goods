@@ -22,10 +22,10 @@ x-pgvector: &pgvector
   image: pgvector/pgvector:0.8.7-pg17-bookworm@sha256:7d0a41464797aeb9862dfdc0bbf1526b82cfd324cdd8036df19e3545f4a9ccb8
 
 x-ollama: &ollama
-  image: ollama/ollama:0.40.14@sha256:ebaef4f4c5d93660e1f25f8ad085a112f51ccfb0e8458073e71793959dba91c9
+  image: ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
 
 x-litellm: &litellm
-  image: ghcr.io/berriai/litellm:v1.110.1@sha256:81ce9f779284689bbd209a3b366060d5fc5140bf2d8b9725650f35e2409a2248
+  image: ghcr.io/berriai/litellm:1.110.2@sha256:ef798594ca3db8d81bad2e1439f536f49b71fe095ee9f20416f5e149b4e22035
 
 # sslmode=disable: Medusa uses SSL for any host but localhost.
 x-database-url: &database-url postgres://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/medusa-goods?sslmode=disable
@@ -48,6 +48,9 @@ x-agent: &agent
     # the same one the backend checks. Without it, order questions can't be answered.
     AGENT_COMMERCE_URL: http://backend:9000/support
     AGENT_SUPPORT_SECRET: ${AGENT_SUPPORT_SECRET:-}
+    # Masked traces to Langfuse Cloud EU. Empty, tracing is off and nothing is sent.
+    AGENT_LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+    AGENT_LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
   depends_on: &agent-deps
     postgres:
       condition: service_healthy
