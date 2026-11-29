@@ -39,7 +39,7 @@ dependencies = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "langchain", specifier = ">=1.5.0" },
-    { name = "langfuse", specifier = ">=3" },
+    { name = "langfuse", specifier = ">=5.2.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
     { name = "pydantic", specifier = ">=2.11.0" },
 ]
