@@ -30,7 +30,6 @@ class CaseNotFoundError(LookupError):
     """No support case has this ID."""
 
 
-TERMINAL: frozenset[CaseStatus] = frozenset({"handed_off", "resolved"})
 # An open case with no activity for this long is resolved by its next message.
 IDLE_HOURS = 24
 
@@ -221,10 +220,12 @@ class SupportCases:
             if status == "agent_working":
                 raise CaseNotOpenError(status)
             if status == "handed_off":
+                # Already with a person: its reason and priority stay as they are,
+                # so a press of the button never makes a P1 case look like a P3.
                 last, _ = await self._last_two(conn, case_id)
-                if last is not None and last.role == "agent":
+                if last is not None:
                     return status, last
-            if status != "open" and status != "handed_off":
+            if status != "open":
                 raise CaseClosedError(status)
             message = await self._hand_off(conn, case_id, reason, reply, correlation_id)
         return "handed_off", message

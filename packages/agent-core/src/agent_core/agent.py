@@ -37,7 +37,8 @@ logger = logging.getLogger(__name__)
 class Turn:
     case_id: UUID
     reply: Message
-    # The case's status after the turn: `open`, or `handed_off`.
+    # The case's status after the turn: `open` or `handed_off`, or, for a retry
+    # already answered, whatever status the case was left in.
     status: CaseStatus
 
 
