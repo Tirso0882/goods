@@ -14,6 +14,7 @@ from langchain_core.messages import BaseMessage, ToolMessage
 
 from agent_core import (
     AGENT_FAILURE_REPLY,
+    HANDOFF_PRIORITY,
     HANDOFF_REPLY,
     CaseClosedError,
     CaseNotOpenError,
@@ -79,6 +80,20 @@ async def test_the_model_hands_off_with_a_reason_and_the_code_sets_its_priority(
     assert turn.reply.content == HANDOFF_REPLY
     [execution] = await support.tool_executions(turn.case_id)
     assert (execution.tool, execution.status) == ("hand_off_to_human", "succeeded")
+
+
+def test_every_reason_has_the_priority_of_the_design_table() -> None:
+    # The code-set reasons too: `budget_exceeded` is raised by the budgets ticket.
+    assert HANDOFF_PRIORITY == {
+        "complaint": "P2",
+        "order_problem": "P3",
+        "wants_human": "P3",
+        "policy_question": "P4",
+        "out_of_scope": "P4",
+        "verification_locked": "P1",
+        "budget_exceeded": "P3",
+        "agent_failure": "P3",
+    }
 
 
 def test_the_fixed_handoff_reply_says_a_person_replies_by_email_within_1_business_day() -> None:
