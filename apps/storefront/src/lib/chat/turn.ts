@@ -47,14 +47,6 @@ export type ShownTurnError = {
 const APOLOGY =
   "Sorry, something went wrong and your message wasn't answered. You can try again, or ask to talk to a person and they will reply by email."
 
-/**
- * What the shopper is told when a turn brings no reply. `error` is the chat
- * route's code (`chat_unavailable`, `invalid_message`, `still_answering`,
- * `turnstile_required`, `turnstile_failed` or `rate_limited`), or undefined
- * when the route couldn't be reached at all.
- *
- * A refused message was never stored, so it stays on screen for a retry.
- */
 const STILL_ANSWERING: ShownTurnError = {
   text: "The assistant is still answering your last message. Please wait for its reply.",
   canRetry: false,
@@ -65,6 +57,14 @@ const RATE_LIMITED: ShownTurnError = {
   canRetry: true,
 }
 
+/**
+ * What the shopper is told when a turn brings no reply. `error` is the chat
+ * route's code (`chat_unavailable`, `invalid_message`, `still_answering`,
+ * `turnstile_required`, `turnstile_failed` or `rate_limited`), or undefined
+ * when the route couldn't be reached at all.
+ *
+ * A refused message was never stored, so it stays on screen for a retry.
+ */
 export function describeTurnError(
   error: string | undefined,
   reference: string | undefined
