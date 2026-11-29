@@ -152,6 +152,8 @@ jobs:
       - run: uv run ruff check
       # The reason after a noqa or type: ignore, which ruff can't require.
       - run: scripts/check-suppression-reasons.sh
+      # That ruff and the reason check still refuse what the standards ban.
+      - run: scripts/python-standards.test.sh
       - run: uv run ruff format --check
       - run: uv run mypy
       - run: uv run pytest
