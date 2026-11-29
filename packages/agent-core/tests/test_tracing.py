@@ -7,9 +7,12 @@ so these check exactly what would leave the stack.
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from langchain_core.messages import BaseMessage
+from langchain_core.outputs import ChatResult
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
@@ -115,9 +118,27 @@ def observation_type(span: ReadableSpan) -> str:
 
 def everything_sent(spans: list[ReadableSpan]) -> str:
     return json.dumps(
-        [{"name": span.name, "attributes": dict(span.attributes or {})} for span in spans],
+        [
+            {
+                "name": span.name,
+                "attributes": dict(span.attributes or {}),
+                "status": span.status.description,
+                "events": [
+                    {"name": event.name, "attributes": dict(event.attributes or {})}
+                    for event in span.events
+                ],
+            }
+            for span in spans
+        ],
         ensure_ascii=False,
     )
+
+
+class FailingChatModel(ScriptedChatModel):
+    """A model whose provider refuses the call, quoting the request back."""
+
+    def _generate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> ChatResult:
+        raise RuntimeError(f"the provider refused the request: {messages[-1].text}")
 
 
 async def test_a_turn_is_one_trace_under_its_correlation_id(
@@ -221,6 +242,25 @@ async def test_a_failed_turn_is_traced_without_its_error_message(
     assert (root.attributes or {})["langfuse.observation.level"] == "ERROR"
     assert not root.events
     assert "Kowalska" not in everything_sent(spans)
+
+
+async def test_a_failed_model_call_is_traced_without_its_error_message(
+    database_url: str, tracing: LangfuseTracing, exporter: InMemorySpanExporter
+) -> None:
+    agent = SupportAgent(
+        database_url, FailingChatModel(replies=[]), FakeCommercePort(orders=[]), tracing=tracing
+    )
+
+    with pytest.raises(TurnFailedError):
+        await agent.open_case(MESSAGE, uuid4())
+
+    spans = exported(tracing, exporter)
+    sent = everything_sent(spans)
+    assert {span.status.description for span in spans if span.status.description} == {
+        "RuntimeError"
+    }
+    for value in PERSONAL_DATA:
+        assert value not in sent
 
 
 async def test_without_tracing_a_turn_runs_the_same(database_url: str) -> None:

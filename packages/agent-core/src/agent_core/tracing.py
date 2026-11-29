@@ -6,8 +6,10 @@ The trace holds the turn's model calls and tool calls, and its session is the
 support case.
 
 Every value goes through `masking.mask` twice: when the observation is made,
-and again on every span attribute just before export. No email, name, street
-address, postcode or phone number leaves the stack, and no secret or grant.
+and again on every span attribute just before export. An error is traced by
+its name only, since the export pass can't reach a span's status. No email,
+name, street address, postcode or phone number leaves the stack, and no
+secret or grant.
 
 Tracing is optional: without it, a turn runs the same and sends nothing. The
 eval report's numbers never come from here, but from the agent's own records.
@@ -16,7 +18,7 @@ eval report's numbers never come from here, but from the agent's own records.
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
 from langchain_core.callbacks import BaseCallbackHandler
@@ -88,6 +90,21 @@ def mask_spans(*, params: MaskOtelSpansParams) -> MaskOtelSpansResult:
     return MaskOtelSpansResult(span_patches=patches)
 
 
+class _CallbackHandler(CallbackHandler):
+    """Langfuse's LangChain handler, tracing an error by its name only.
+
+    The handler puts an error's message in the span's OpenTelemetry status,
+    which `mask_spans` can't reach, and a model provider's error can quote the
+    request it refused.
+    """
+
+    def _get_error_level_and_status_message(
+        self, error: BaseException
+    ) -> tuple[Literal["DEFAULT", "ERROR"], str]:
+        level, _ = super()._get_error_level_and_status_message(error)
+        return level, type(error).__name__
+
+
 class LangfuseTracing:
     """Masked traces to a Langfuse project.
 
@@ -134,7 +151,7 @@ class LangfuseTracing:
             ) as span,
             propagate_attributes(session_id=str(case_id), trace_name="turn", metadata=identifiers),
         ):
-            traced = TracedTurn(callbacks=[CallbackHandler(public_key=self._public_key)])
+            traced = TracedTurn(callbacks=[_CallbackHandler(public_key=self._public_key)])
             try:
                 yield traced
             except BaseException as error:
