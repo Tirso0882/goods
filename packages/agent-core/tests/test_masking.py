@@ -150,6 +150,18 @@ def test_a_value_under_a_personal_data_key_is_masked(key: str) -> None:
     assert "anything at all" not in json.dumps(masked)
 
 
+def test_a_tool_call_keeps_its_tool_name() -> None:
+    call = {"name": "verify_shopper", "args": {"order_number": "1042"}, "type": "tool_call"}
+
+    assert mask(call) == call
+
+
+def test_a_name_that_is_not_a_tool_name_is_masked() -> None:
+    masked = mask({"name": "anna_kowalska Anna"})
+
+    assert "anna" not in json.dumps(masked).lower()
+
+
 def test_tool_arguments_keep_the_order_number_and_lose_the_proof() -> None:
     arguments = {"email": "Anna@Example.test", "order_number": "1042", "postcode": "00950"}
 

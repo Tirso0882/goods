@@ -144,6 +144,21 @@ async def test_the_trace_holds_the_turns_model_calls_and_tool_calls(
     assert tools == ["verify_shopper", "get_order"]
 
 
+async def test_the_trace_keeps_the_names_of_the_tools_the_model_called(
+    database_url: str, tracing: LangfuseTracing, exporter: InMemorySpanExporter
+) -> None:
+    await order_status_agent(database_url, tracing).open_case(MESSAGE, uuid4())
+
+    spans = exported(tracing, exporter)
+    outputs = [
+        json.loads(str((span.attributes or {})["langfuse.observation.output"]))
+        for span in spans
+        if observation_type(span) == "generation"
+    ]
+    called = [call["name"] for output in outputs for call in output.get("tool_calls", [])]
+    assert called == ["verify_shopper", "get_order"]
+
+
 async def test_the_trace_carries_the_correlation_id_of_the_turns_rows(
     database_url: str, tracing: LangfuseTracing, exporter: InMemorySpanExporter
 ) -> None:

@@ -65,6 +65,9 @@ _SECRET_KEYS = frozenset(
 )
 # Kept as they are: the facts a trace is followed by, never personal data.
 _KEPT_KEYS = frozenset({"order_number", "case_id", "correlation_id", "tool"})
+# A tool's name, such as `verify_shopper`, under a `name` key in a tool call.
+# No person's name is written in snake case, so it stays.
+_TOOL_NAME = re.compile(r"[a-z]+(?:_[a-z]+)+")
 
 
 def _is_secret_key(key: str) -> bool:
@@ -210,6 +213,8 @@ def mask(value: object) -> object:
 
 def _mask_item(key: str, value: object) -> object:
     if value is None or isinstance(value, bool | int | float):
+        return value
+    if key == "name" and isinstance(value, str) and _TOOL_NAME.fullmatch(value):
         return value
     placeholder = _masked_key(key)
     if placeholder is not None:
