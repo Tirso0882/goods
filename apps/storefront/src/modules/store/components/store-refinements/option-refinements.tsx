@@ -35,11 +35,13 @@ function groupItems(
     const title = item.label.slice(0, separator)
     const label = item.label.slice(separator + 1)
 
-    if (!groups.has(title)) {
-      groups.set(title, { title, values: [] })
+    let group = groups.get(title)
+    if (!group) {
+      group = { title, values: [] }
+      groups.set(title, group)
     }
 
-    groups.get(title)!.values.push({
+    group.values.push({
       label,
       value: item.value,
       count: item.count,

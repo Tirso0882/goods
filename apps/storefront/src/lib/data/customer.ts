@@ -1,6 +1,7 @@
 "use server"
 
 import { sdk } from "@lib/config"
+import { formText } from "@lib/util/form-data"
 import medusaError from "@lib/util/medusa-error"
 import { HttpTypes } from "@medusajs/types"
 import { FetchError } from "@medusajs/js-sdk"
@@ -88,12 +89,12 @@ export async function signup(
   _currentState: unknown,
   formData: FormData
 ): Promise<CustomerAuthState> {
-  const password = formData.get("password") as string
+  const password = formText(formData, "password")
   const customerForm = {
-    email: formData.get("email") as string,
-    first_name: formData.get("first_name") as string,
-    last_name: formData.get("last_name") as string,
-    phone: formData.get("phone") as string,
+    email: formText(formData, "email"),
+    first_name: formText(formData, "first_name"),
+    last_name: formText(formData, "last_name"),
+    phone: formText(formData, "phone"),
   }
 
   try {
@@ -102,13 +103,13 @@ export async function signup(
       password,
     })
   } catch (error) {
-    const fetchError = error as FetchError
     // An existing identity (for example, an admin user with the same email) is
     // expected and handled: the customer can still log in to link a customer
     // record. Any other error is surfaced.
     if (
-      fetchError.statusText !== "Unauthorized" ||
-      fetchError.message !== "Identity with email already exists"
+      !(error instanceof FetchError) ||
+      error.statusText !== "Unauthorized" ||
+      error.message !== "Identity with email already exists"
     ) {
       return { state: "error", error: String(error) }
     }
@@ -128,8 +129,8 @@ export async function login(
   _currentState: unknown,
   formData: FormData
 ): Promise<CustomerAuthState> {
-  const email = formData.get("email") as string
-  const password = formData.get("password") as string
+  const email = formText(formData, "email")
+  const password = formText(formData, "password")
 
   return completeLogin(email, password)
 }
@@ -207,10 +208,16 @@ async function completeLogin(
         { authorization: `Bearer ${token}` }
       )
 
-      token = (await sdk.auth.login("customer", "emailpass", {
+      const customerLogin = await sdk.auth.login("customer", "emailpass", {
         email,
         password,
-      })) as string
+      })
+      if (typeof customerLogin !== "string") {
+        throw new Error(
+          "Authentication requires additional steps that aren't supported."
+        )
+      }
+      token = customerLogin
     } catch (error) {
       return { state: "error", error: String(error) }
     }
@@ -282,20 +289,20 @@ export const addCustomerAddress = async (
   currentState: Record<string, unknown>,
   formData: FormData
 ): Promise<{ success: boolean; error: string | null }> => {
-  const isDefaultBilling = (currentState.isDefaultBilling as boolean) || false
-  const isDefaultShipping = (currentState.isDefaultShipping as boolean) || false
+  const isDefaultBilling = currentState.isDefaultBilling === true
+  const isDefaultShipping = currentState.isDefaultShipping === true
 
   const address = {
-    first_name: formData.get("first_name") as string,
-    last_name: formData.get("last_name") as string,
-    company: formData.get("company") as string,
-    address_1: formData.get("address_1") as string,
-    address_2: formData.get("address_2") as string,
-    city: formData.get("city") as string,
-    postal_code: formData.get("postal_code") as string,
-    province: formData.get("province") as string,
-    country_code: formData.get("country_code") as string,
-    phone: formData.get("phone") as string,
+    first_name: formText(formData, "first_name"),
+    last_name: formText(formData, "last_name"),
+    company: formText(formData, "company"),
+    address_1: formText(formData, "address_1"),
+    address_2: formText(formData, "address_2"),
+    city: formText(formData, "city"),
+    postal_code: formText(formData, "postal_code"),
+    province: formText(formData, "province"),
+    country_code: formText(formData, "country_code"),
+    phone: formText(formData, "phone"),
     is_default_billing: isDefaultBilling,
     is_default_shipping: isDefaultShipping,
   }
@@ -340,25 +347,26 @@ export const updateCustomerAddress = async (
   formData: FormData
 ): Promise<{ success: boolean; error: string | null }> => {
   const addressId =
-    (currentState.addressId as string) || (formData.get("addressId") as string)
+    (typeof currentState.addressId === "string" && currentState.addressId) ||
+    formText(formData, "addressId")
 
   if (!addressId) {
     return { success: false, error: "Address ID is required" }
   }
 
-  const address = {
-    first_name: formData.get("first_name") as string,
-    last_name: formData.get("last_name") as string,
-    company: formData.get("company") as string,
-    address_1: formData.get("address_1") as string,
-    address_2: formData.get("address_2") as string,
-    city: formData.get("city") as string,
-    postal_code: formData.get("postal_code") as string,
-    province: formData.get("province") as string,
-    country_code: formData.get("country_code") as string,
-  } as HttpTypes.StoreUpdateCustomerAddress
+  const address: HttpTypes.StoreUpdateCustomerAddress = {
+    first_name: formText(formData, "first_name"),
+    last_name: formText(formData, "last_name"),
+    company: formText(formData, "company"),
+    address_1: formText(formData, "address_1"),
+    address_2: formText(formData, "address_2"),
+    city: formText(formData, "city"),
+    postal_code: formText(formData, "postal_code"),
+    province: formText(formData, "province"),
+    country_code: formText(formData, "country_code"),
+  }
 
-  const phone = formData.get("phone") as string
+  const phone = formText(formData, "phone")
 
   if (phone) {
     address.phone = phone

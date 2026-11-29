@@ -52,6 +52,12 @@ const MobileActions: React.FC<MobileActionsProps> = ({
 
   const isSimple = isSimpleProduct(product)
 
+  const addToCartLabel = () => {
+    if (!variant) return "Select variant"
+    if (!inStock) return "Out of stock"
+    return "Add to cart"
+  }
+
   return (
     <>
       <div
@@ -127,11 +133,7 @@ const MobileActions: React.FC<MobileActionsProps> = ({
                 isLoading={isAdding}
                 data-testid="mobile-cart-button"
               >
-                {!variant
-                  ? "Select variant"
-                  : !inStock
-                    ? "Out of stock"
-                    : "Add to cart"}
+                {addToCartLabel()}
               </Button>
             </div>
           </div>

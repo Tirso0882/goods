@@ -26,11 +26,17 @@ async function getRegionMap(cacheId: string) {
     !regionMap.keys().next().value ||
     regionMapUpdated < Date.now() - REGIONS_REVALIDATE_SECONDS * 1000
   ) {
+    if (!PUBLISHABLE_API_KEY) {
+      throw new Error(
+        "Middleware.ts: No publishable key. Set MEDUSA_PUBLISHABLE_KEY to fetch the regions."
+      )
+    }
+
     // Fetch regions from Medusa. We can't use the JS client here because middleware is running on Edge and the client needs a Node environment.
     const response = await fetch(`${BACKEND_URL}/store/regions`, {
       method: "GET",
       headers: {
-        "x-publishable-api-key": PUBLISHABLE_API_KEY!,
+        "x-publishable-api-key": PUBLISHABLE_API_KEY,
       },
       next: {
         revalidate: REGIONS_REVALIDATE_SECONDS,
@@ -64,6 +70,15 @@ async function getRegionMap(cacheId: string) {
   return regionMapCache.regionMap
 }
 
+// Cloudflare Workers provides country via request.cf.country, which isn't
+// part of NextRequest's types.
+function cloudflareCountry(request: NextRequest): string | undefined {
+  if (!("cf" in request)) return undefined
+  const { cf } = request
+  if (!cf || typeof cf !== "object" || !("country" in cf)) return undefined
+  return typeof cf.country === "string" ? cf.country : undefined
+}
+
 /**
  * Fetches regions from Medusa and sets the region cookie.
  * @param request
@@ -77,10 +92,7 @@ async function getCountryCode(
 
   const urlCountryCode = request.nextUrl.pathname.split("/")[1]?.toLowerCase()
 
-  // Cloudflare Workers provides country via request.cf.country
-  const cloudflareCountryCode = (
-    request as { cf?: { country?: string } }
-  ).cf?.country?.toLowerCase()
+  const cloudflareCountryCode = cloudflareCountry(request)?.toLowerCase()
 
   // Vercel provides x-vercel-ip-country header
   const vercelCountryCode = request.headers

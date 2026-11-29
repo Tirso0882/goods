@@ -12,6 +12,13 @@ import { SubmitButton } from "@modules/checkout/components/submit-button"
 import Input from "@modules/common/components/input"
 import Modal from "@modules/common/components/modal"
 
+type AddressFormState = { success: boolean; error: string | null }
+
+const initialAddressFormState: AddressFormState = {
+  success: false,
+  error: null,
+}
+
 const AddAddress = ({
   region,
 }: {
@@ -21,10 +28,10 @@ const AddAddress = ({
   const [successState, setSuccessState] = useState(false)
   const { state, open, close: closeModal } = useToggleState(false)
 
-  const [formState, formAction] = useActionState(addCustomerAddress, {
-    success: false,
-    error: null,
-  } as { success: boolean; error: string | null })
+  const [formState, formAction] = useActionState(
+    addCustomerAddress,
+    initialAddressFormState
+  )
 
   const close = () => {
     setSuccessState(false)

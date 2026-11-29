@@ -11,11 +11,11 @@ type Call = { url: string; body: unknown }
 
 function fakeSiteverify(answer: () => Response | Promise<Response>) {
   const calls: Call[] = []
-  const fetchImpl = async (url: string | URL | Request, init?: RequestInit) => {
+  const fetchImpl: typeof fetch = async (url, init) => {
     calls.push({ url: String(url), body: JSON.parse(String(init?.body)) })
     return answer()
   }
-  return { calls, fetchImpl: fetchImpl as typeof fetch }
+  return { calls, fetchImpl }
 }
 
 const secret = TURNSTILE_TEST_KEYS.secretKey

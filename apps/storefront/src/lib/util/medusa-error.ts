@@ -1,33 +1,34 @@
-type MedusaError = {
-  response?: {
-    data: { message?: string } | string
-    status: number
-    headers: unknown
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null
+
+const text = (value: unknown) => (typeof value === "string" ? value : "")
+
+// The response's body: Medusa's `{ message }`, or the text it answered with.
+const responseMessage = (data: unknown) => {
+  if (isRecord(data)) {
+    return text(data.message) || String(data)
   }
-  request?: unknown
-  message?: string
-  config?: { url: string; baseURL: string }
+  return String(data)
 }
 
 export default function medusaError(error: unknown): never {
-  const err = error as MedusaError
-  if (err.response) {
-    const u = new URL(err.config?.url ?? "", err.config?.baseURL ?? "")
+  const { response, request, config, message } = isRecord(error) ? error : {}
+  if (isRecord(response)) {
+    const u = new URL(
+      isRecord(config) ? text(config.url) : "",
+      isRecord(config) ? text(config.baseURL) : ""
+    )
     console.error("Resource:", u.toString())
-    console.error("Response data:", err.response.data)
-    console.error("Status code:", err.response.status)
-    console.error("Headers:", err.response.headers)
+    console.error("Response data:", response.data)
+    console.error("Status code:", response.status)
+    console.error("Headers:", response.headers)
 
-    const data = err.response.data
-    const message =
-      typeof data === "object" && data !== null
-        ? data.message || String(data)
-        : data
+    const data = responseMessage(response.data)
 
-    throw new Error(message.charAt(0).toUpperCase() + message.slice(1) + ".")
-  } else if (err.request) {
-    throw new Error("No response received: " + String(err.request))
+    throw new Error(data.charAt(0).toUpperCase() + data.slice(1) + ".")
+  } else if (request) {
+    throw new Error("No response received: " + String(request))
   } else {
-    throw new Error("Error setting up the request: " + err.message)
+    throw new Error("Error setting up the request: " + String(message))
   }
 }

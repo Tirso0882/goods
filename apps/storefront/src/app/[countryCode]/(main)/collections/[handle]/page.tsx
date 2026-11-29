@@ -31,10 +31,10 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
     notFound()
   }
 
-  const metadata = {
+  const metadata: Metadata = {
     title: `${collection.title} | Medusa Store`,
     description: `${collection.title} collection`,
-  } as Metadata
+  }
 
   return metadata
 }
