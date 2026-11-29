@@ -357,7 +357,7 @@ stateDiagram-v2
 | `open` | `resolved` | The shopper confirms, or 24 hours pass with nothing pending |
 | `failed` | `handed_off` | Immediately: a failed case never just disappears |
 
-Any other transition is rejected and logged. `resolved` and `handed_off` are terminal. A message after that opens a new case for the same shopper.
+Any other transition is rejected and logged. `resolved` and `handed_off` are terminal. A message after that opens a new case for the same shopper. In the chat, that case passes the Turnstile check like any first message, so a handoff can't be used to skip it or the limit on new cases.
 
 While a case is `awaiting_approval`, the shopper can keep chatting. Those messages are answered (reads and FAQ only), and the case stays `awaiting_approval`.
 
