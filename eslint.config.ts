@@ -22,11 +22,11 @@ export const typescriptEslintPlugin: Linter.Config = {
 export const codingStandards: Linter.Config = {
   files: ["**/*.{ts,tsx,mts,cts}"],
   rules: {
-    "@typescript-eslint/no-explicit-any": "warn",
-    "@typescript-eslint/no-non-null-assertion": "warn",
-    "no-nested-ternary": "warn",
+    "@typescript-eslint/no-explicit-any": "error",
+    "@typescript-eslint/no-non-null-assertion": "error",
+    "no-nested-ternary": "error",
     "no-restricted-syntax": [
-      "warn",
+      "error",
       {
         selector: "TSEnumDeclaration",
         message: "Use a union of string literals, not an enum.",
