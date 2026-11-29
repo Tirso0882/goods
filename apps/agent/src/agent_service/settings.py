@@ -5,6 +5,8 @@ from typing import Literal, Self
 from pydantic import AnyHttpUrl, PostgresDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from agent_core.tracing import LANGFUSE_CLOUD_EU
+
 # A shorter shared secret is treated as none: every case call is refused.
 MIN_SECRET_LENGTH = 32
 
@@ -47,6 +49,14 @@ class Settings(BaseSettings):
     # after an attempt that timed out.
     model_timeout_seconds: float = 55.0
 
+    # Masked traces to a Langfuse Cloud EU project. Without both keys, tracing
+    # is off: turns run the same and nothing is sent.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: SecretStr = SecretStr("")
+    langfuse_base_url: AnyHttpUrl = AnyHttpUrl(LANGFUSE_CLOUD_EU)
+    # The trace's environment, such as "local" or "eval".
+    langfuse_environment: str = "local"
+
     @model_validator(mode="after")
     def _proxy_model_needs_the_proxy(self) -> Self:
         if self.model == "proxy" and (
@@ -54,3 +64,15 @@ class Settings(BaseSettings):
         ):
             raise ValueError("the proxy model needs AGENT_PROXY_URL and AGENT_PROXY_KEY")
         return self
+
+    @model_validator(mode="after")
+    def _tracing_needs_both_keys(self) -> Self:
+        if bool(self.langfuse_public_key) != bool(self.langfuse_secret_key.get_secret_value()):
+            raise ValueError(
+                "tracing needs both AGENT_LANGFUSE_PUBLIC_KEY and AGENT_LANGFUSE_SECRET_KEY"
+            )
+        return self
+
+    @property
+    def tracing_enabled(self) -> bool:
+        return bool(self.langfuse_public_key)

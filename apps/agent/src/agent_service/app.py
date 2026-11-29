@@ -19,9 +19,11 @@ from agent_core import (
     CaseNotOpenError,
     CommercePort,
     HttpCommercePort,
+    LangfuseTracing,
     Message,
     Role,
     SupportAgent,
+    Tracing,
     Turn,
     TurnFailedError,
 )
@@ -147,6 +149,18 @@ def commerce_port(settings: Settings) -> CommercePort:
     )
 
 
+def tracing(settings: Settings) -> Tracing | None:
+    """Masked traces to Langfuse, or None when its keys are absent."""
+    if not settings.tracing_enabled:
+        return None
+    return LangfuseTracing(
+        settings.langfuse_public_key,
+        settings.langfuse_secret_key.get_secret_value(),
+        base_url=str(settings.langfuse_base_url).rstrip("/"),
+        environment=settings.langfuse_environment,
+    )
+
+
 def create_app(
     settings: Settings, model: BaseChatModel | None = None, port: CommercePort | None = None
 ) -> FastAPI:
@@ -156,6 +170,7 @@ def create_app(
         str(settings.database_url),
         model or chat_model(settings),
         port or commerce_port(settings),
+        tracing=tracing(settings),
     )
 
     async def readiness_checks() -> dict[str, bool]:
