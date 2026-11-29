@@ -1,9 +1,11 @@
-// The storefront's lint: Next's rules.
+// The storefront's lint: Next's rules and the coding standards' TypeScript rules.
 import { createRequire } from "node:module"
 import path from "node:path"
 
 import { FlatCompat } from "@eslint/eslintrc"
 import { defineConfig } from "eslint/config"
+
+import { codingStandards } from "../../eslint.config"
 
 // eslint-config-next 15 ships only the legacy format, so FlatCompat translates
 // it. Its plugins are its own dependencies, so they resolve from its folder.
@@ -16,6 +18,7 @@ const compat = new FlatCompat({
 export default defineConfig([
   { ignores: [".next/**", "node_modules/**", "next-env.d.ts"] },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
+  codingStandards,
   {
     // The app's own config files are CommonJS: the package isn't an ES module.
     files: ["*.js", "*.cjs"],
