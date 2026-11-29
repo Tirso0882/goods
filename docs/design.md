@@ -335,6 +335,7 @@ stateDiagram-v2
   agent_working --> open: agent replied
   agent_working --> awaiting_approval: exception refund proposed
   agent_working --> handed_off: handoff
+  open --> handed_off: talk to a person button
   agent_working --> failed: unrecoverable error
   awaiting_approval --> agent_working: approved or rejected, by the operator or the policy
   awaiting_approval --> handed_off: approval expired
@@ -351,6 +352,7 @@ stateDiagram-v2
 | `agent_working` | `open` | The agent sent its reply |
 | `agent_working` | `awaiting_approval` | `propose_refund` created an approval |
 | `agent_working` | `handed_off` | Any handoff rule fires |
+| `open` | `handed_off` | The shopper presses "talk to a person": `wants_human`, with no model call |
 | `agent_working` | `failed` | Model or tool failure after retries, or a budget hit |
 | `awaiting_approval` | `agent_working` | The operator, or the policy within its ceiling, approved or rejected |
 | `awaiting_approval` | `handed_off` | The approval expired |
