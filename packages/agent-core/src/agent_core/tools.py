@@ -13,6 +13,7 @@ The wrapper, not the tool, does what the model must not decide:
 - It ends the turn with a fixed reply when the store refuses a proof, locks
   verification or can't be reached, so those replies never depend on the model.
 - It wraps every result as data, and records every call and every attempt.
+- It reports every call to the turn's callbacks, so a trace holds it.
 """
 
 import asyncio
@@ -25,6 +26,7 @@ from typing import Any
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ToolCallRequest
 from langchain_core.messages import ToolMessage
+from langchain_core.runnables.config import get_async_callback_manager_for_config
 from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.types import Command
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -200,6 +202,23 @@ class ToolWrapper(AgentMiddleware[AgentState[Any], TurnContext, Any]):
         if not isinstance(context, TurnContext):
             raise TypeError("a turn runs with a TurnContext")
         call = _Call(request, context, self._records)
+        # The call is run here, not by the tool, so here is where a trace sees it.
+        manager = get_async_callback_manager_for_config(request.runtime.config)
+        run = await manager.on_tool_start(
+            {"name": call.tool},
+            json.dumps(call.arguments, ensure_ascii=False, default=str),
+            name=call.tool,
+            inputs=call.arguments if isinstance(call.arguments, dict) else None,
+        )
+        try:
+            message = await self._run(call)
+        except BaseException as error:
+            await run.on_tool_error(error)
+            raise
+        await run.on_tool_end(message)
+        return message
+
+    async def _run(self, call: "_Call") -> ToolMessage:
         schema = _SCHEMAS.get(call.tool)
         if schema is None:
             return await self._schema_failure(call, f"there is no tool named {call.tool!r}")

@@ -2,6 +2,7 @@
 
 The loop is LangChain's `create_agent` (ADR 0012). The chat model and the
 commerce port are passed in, so tests can run a scripted model and a fake port.
+Tracing is passed in too, and is off without it.
 """
 
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from agent_core.port import CommercePort
 from agent_core.prompt import SystemPrompt, system_prompt
 from agent_core.records import Records, ToolExecution, Verification
 from agent_core.tools import TOOLS, EndTurnError, ToolWrapper
+from agent_core.tracing import NoTracing, Tracing
 from agent_core.turn_context import TurnContext
 
 
@@ -55,8 +57,10 @@ class SupportAgent:
         port: CommercePort,
         *,
         prompt: SystemPrompt | None = None,
+        tracing: Tracing | None = None,
         read_retry_delay_seconds: float = 0.5,
     ) -> None:
+        self._tracing = tracing or NoTracing()
         self._cases = SupportCases(database_url)
         self._records = Records(database_url)
         self.prompt = prompt or system_prompt()
@@ -93,22 +97,34 @@ class SupportAgent:
         if begun.answered:
             return Turn(case_id=case_id, reply=begun.answered)
         try:
-            state: InputAgentState = {"messages": to_model_messages(begun.history)}
-            context = TurnContext(case_id=case_id, correlation_id=correlation_id)
-            result = await self._graph.ainvoke(state, context=context)
-        except EndTurnError as end:
-            # A fixed reply from the tool wrapper. The case stays open.
-            reply = await self._cases.finish_turn(case_id, end.reply, correlation_id)
-            return Turn(case_id=case_id, reply=reply)
+            reply_text = await self._answer(case_id, message, correlation_id, begun.history)
         except Exception as error:
             await self._cases.abandon_turn(case_id)
             raise TurnFailedError(case_id) from error
         except BaseException:
             await self._cases.abandon_turn(case_id)
             raise
-        final = result["messages"][-1]
-        reply = await self._cases.finish_turn(case_id, final.text, correlation_id)
+        reply = await self._cases.finish_turn(case_id, reply_text, correlation_id)
         return Turn(case_id=case_id, reply=reply)
+
+    async def _answer(
+        self, case_id: UUID, message: str, correlation_id: UUID, history: list[Message]
+    ) -> str:
+        """The loop's reply to the history, traced as one turn."""
+        with self._tracing.turn(
+            case_id=case_id, correlation_id=correlation_id, message=message
+        ) as traced:
+            state: InputAgentState = {"messages": to_model_messages(history)}
+            context = TurnContext(case_id=case_id, correlation_id=correlation_id)
+            try:
+                result = await self._graph.ainvoke(
+                    state, context=context, config={"callbacks": traced.callbacks}
+                )
+                traced.reply = str(result["messages"][-1].text)
+            except EndTurnError as end:
+                # A fixed reply from the tool wrapper. The case stays open.
+                traced.reply = end.reply
+            return traced.reply
 
     async def messages(self, case_id: UUID) -> list[Message]:
         """The case's conversation, oldest first."""
