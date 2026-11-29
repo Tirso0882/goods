@@ -17,7 +17,9 @@ CREATE TABLE verifications (
     method text NOT NULL CHECK (method IN ('guest_order')),
     -- What the attempt claimed, or what the grant covers: {"type": "order", "order_number": ...}.
     scope jsonb NOT NULL,
-    outcome text NOT NULL CHECK (outcome IN ('verified', 'failed', 'locked', 'unavailable')),
+    -- `unavailable`: no answer after the retries. `error`: an answer outside the contract.
+    outcome text NOT NULL
+        CHECK (outcome IN ('verified', 'failed', 'locked', 'unavailable', 'error')),
     -- Set when verified only.
     tier text CHECK (tier IN ('read')),
     expires_at timestamptz,

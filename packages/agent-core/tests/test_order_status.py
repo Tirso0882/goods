@@ -312,6 +312,39 @@ async def test_a_read_that_answers_on_a_retry_succeeds(database_url: str) -> Non
     assert (verify.attempts, read.attempts) == (4, 1)
 
 
+async def test_a_verification_the_store_never_answers_is_recorded_as_unavailable(
+    database_url: str,
+) -> None:
+    port = FakeCommercePort(orders=[ANNA], timeouts=4)
+    model = ScriptedChatModel([tool_call("verify_shopper", **PROOF), "Never said."])
+    support = agent(database_url, model, port)
+
+    turn = await support.open_case("Order 1042", correlation_id=uuid4())
+
+    assert turn.reply.content == STORE_UNAVAILABLE_REPLY
+    assert (await support.case(turn.case_id)).status == "open"
+    [attempt] = await support.verifications(turn.case_id)
+    assert (attempt.outcome, attempt.grant) == ("unavailable", None)
+    [execution] = await support.tool_executions(turn.case_id)
+    assert (execution.status, execution.attempts) == ("failed", 4)
+
+
+async def test_a_verification_the_store_refuses_is_recorded_and_fails_the_turn(
+    database_url: str,
+) -> None:
+    port = FakeCommercePort(orders=[ANNA], refuses_agent=True)
+    model = ScriptedChatModel([tool_call("verify_shopper", **PROOF), "Never said."])
+    support = agent(database_url, model, port)
+
+    with pytest.raises(TurnFailedError) as failure:
+        await support.open_case("Order 1042", correlation_id=uuid4())
+
+    [attempt] = await support.verifications(failure.value.case_id)
+    assert (attempt.outcome, attempt.grant) == ("error", None)
+    [execution] = await support.tool_executions(failure.value.case_id)
+    assert (execution.tool, execution.status) == ("verify_shopper", "failed")
+
+
 async def test_every_call_and_attempt_is_recorded_sanitized_with_the_turns_correlation_id(
     database_url: str,
 ) -> None:

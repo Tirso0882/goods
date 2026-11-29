@@ -17,6 +17,7 @@ from agent_core.port import (
     Order,
     OrderNotFoundError,
     OrderScope,
+    PortError,
     PortUnavailableError,
     VerificationFailedError,
     VerificationGrant,
@@ -44,6 +45,8 @@ class FakeCommercePort:
     orders: list[FakeOrder] = field(default_factory=list)
     # The next this many calls time out, whatever they are.
     timeouts: int = 0
+    # Every call is refused as if the agent secret were wrong.
+    refuses_agent: bool = False
     verifications: list[tuple[UUID, GuestOrderProof]] = field(default_factory=list)
     order_calls: list[OrderCall] = field(default_factory=list)
     # Every grant issued, with the case and order it covers.
@@ -51,6 +54,8 @@ class FakeCommercePort:
     _failures: dict[UUID, int] = field(default_factory=dict)
 
     def _maybe_time_out(self) -> None:
+        if self.refuses_agent:
+            raise PortError("the fake store refused the agent secret")
         if self.timeouts > 0:
             self.timeouts -= 1
             raise PortUnavailableError("the fake store timed out")

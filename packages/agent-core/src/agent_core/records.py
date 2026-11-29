@@ -9,7 +9,9 @@ import psycopg
 from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 
-VerificationOutcome = Literal["verified", "failed", "locked", "unavailable"]
+# `unavailable`: the store didn't answer, even after the retries. `error`: it
+# answered outside its contract, such as refusing the agent secret.
+VerificationOutcome = Literal["verified", "failed", "locked", "unavailable", "error"]
 ExecutionStatus = Literal["pending", "succeeded", "failed", "unknown", "denied"]
 
 

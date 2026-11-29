@@ -20,7 +20,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ToolCallRequest
@@ -40,7 +40,7 @@ from agent_core.port import (
     VerificationGrant,
     VerificationLockedError,
 )
-from agent_core.records import ExecutionStatus, Records
+from agent_core.records import ExecutionStatus, Records, VerificationOutcome
 from agent_core.turn_context import TurnContext
 
 # Read tools retry this many times after the first attempt.
@@ -231,7 +231,7 @@ class ToolWrapper(AgentMiddleware[AgentState[Any], TurnContext, Any]):
         outcome = await self._read(lambda: self._port.verify_shopper(context.case_id, proof))
 
         async def attempt(
-            verification: Literal["verified", "failed", "locked", "unavailable"],
+            verification: VerificationOutcome,
             status: ExecutionStatus,
             result: dict[str, Any],
             grant: VerificationGrant | None = None,
@@ -267,11 +267,11 @@ class ToolWrapper(AgentMiddleware[AgentState[Any], TurnContext, Any]):
                 await attempt("unavailable", "failed", {"error": "store_unavailable"})
                 raise EndTurnError(STORE_UNAVAILABLE_REPLY)
             case PortError() as error:
-                await call.record("failed", {"error": "store_error"}, attempts=outcome.attempts)
+                await attempt("error", "failed", {"error": "store_error"})
                 raise error
             case _:
                 # A grant for another case or order is the store's fault; never use it.
-                await call.record("failed", {"error": "store_error"}, attempts=outcome.attempts)
+                await attempt("error", "failed", {"error": "store_error"})
                 raise PortError("the store's grant doesn't cover the proven order and case")
 
     async def _get_order(self, call: "_Call", arguments: GetOrderArguments) -> ToolMessage:
