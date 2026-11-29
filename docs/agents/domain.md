@@ -17,4 +17,4 @@ A concept the glossary lacks is either invented language (rename it) or a real g
 
 If your output contradicts an ADR, say so rather than silently overriding it:
 
-> _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+> _Contradicts ADR 0008 (write policy in code), but worth reopening because…_
