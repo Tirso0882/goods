@@ -1,0 +1,36 @@
+// The storefront's lint: Next's rules.
+import { createRequire } from "node:module"
+import path from "node:path"
+
+import { FlatCompat } from "@eslint/eslintrc"
+import { defineConfig } from "eslint/config"
+
+// eslint-config-next 15 ships only the legacy format, so FlatCompat translates
+// it. Its plugins are its own dependencies, so they resolve from its folder.
+const nextConfig = createRequire(import.meta.url).resolve("eslint-config-next")
+const compat = new FlatCompat({
+  baseDirectory: import.meta.dirname,
+  resolvePluginsRelativeTo: path.dirname(nextConfig),
+})
+
+export default defineConfig([
+  { ignores: [".next/**", "node_modules/**", "next-env.d.ts"] },
+  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  {
+    // The app's own config files are CommonJS: the package isn't an ES module.
+    files: ["*.js", "*.cjs"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+  {
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+    },
+  },
+])
