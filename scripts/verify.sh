@@ -40,6 +40,8 @@ else
 fi
 
 step uv run -q ruff check
+step scripts/check-suppression-reasons.sh
+step scripts/python-standards.test.sh
 step uv run -q ruff format --check
 step uv run -q mypy
 step uv run -q pytest -q

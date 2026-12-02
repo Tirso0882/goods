@@ -39,8 +39,11 @@ def main() -> None:
     if sys.argv[1:] == ["handoffs"]:
         print(asyncio.run(handoffs(str(settings.database_url))))
         return
-    # All interfaces inside the container; Compose publishes no host port.
-    uvicorn.run(create_app(settings), host="0.0.0.0", port=settings.port)  # noqa: S104
+    uvicorn.run(
+        create_app(settings),
+        host="0.0.0.0",  # noqa: S104 - inside the container; Compose publishes no host port
+        port=settings.port,
+    )
 
 
 if __name__ == "__main__":
