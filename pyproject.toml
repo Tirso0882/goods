@@ -3,6 +3,7 @@
 #
 #   uv sync                     # all three packages and the dev tools
 #   uv run ruff check && uv run ruff format --check
+#   uv run scripts/check_suppression_reasons.py
 #   uv run mypy
 #   uv run pytest
 #
@@ -37,7 +38,22 @@ line-length = 100
 include = ["*.py", "*.pyi", "**/pyproject.toml"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "S", "PT", "TID"]
+# The rules of .factory/CODING_STANDARDS.md that ruff can check: no
+# commented-out code (ERA), a TODO links its issue (TD003), no blanket
+# type: ignore or noqa (PGH), a docstring on every module (D100, D104).
+# scripts/check_suppression_reasons.py checks the reason after each one.
+select = [
+  "E", "W", "F", "I", "B", "UP", "SIM", "RUF", "S", "PT", "TID",
+  "ERA", "TD003", "PGH", "D100", "D104",
+]
+
+# Every model call goes through the LiteLLM proxy (ADR 0009), and tests mock
+# only at system boundaries. packages/agent-core/pyproject.toml repeats these:
+# its own list replaces this one rather than adding to it.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"openai".msg = "Call the model through the LiteLLM proxy, not a provider client (ADR 0009)."
+"anthropic".msg = "Call the model through the LiteLLM proxy, not a provider client (ADR 0009)."
+"unittest.mock".msg = "Mock only at system boundaries, with a fake, not unittest.mock."
 
 [tool.ruff.lint.isort]
 known-first-party = ["agent_service", "agent_core", "evals"]
@@ -58,6 +74,7 @@ files = [
   "packages/agent-core/tests",
   "evals/src",
   "infra/litellm",
+  "scripts",
 ]
 plugins = ["pydantic.mypy"]
 
@@ -67,6 +84,8 @@ testpaths = [
   "packages/agent-core/tests",
   # The model proxy's key setup, a script with no package of its own.
   "infra/litellm/tests",
+  # The repo's own checks: the Python lint rules and the reason check.
+  "scripts/tests",
 ]
 addopts = ["--import-mode=importlib", "--strict-markers"]
 # Async tests and fixtures run without a marker each.
