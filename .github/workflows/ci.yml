@@ -147,6 +147,8 @@ jobs:
           cache-dependency-glob: uv.lock
       - run: uv sync --locked
       - run: uv run ruff check
+      # The reason after each noqa and type: ignore, which ruff can't require.
+      - run: uv run scripts/check_suppression_reasons.py
       - run: uv run ruff format --check
       - run: uv run mypy
       - run: uv run pytest
