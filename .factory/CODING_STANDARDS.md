@@ -24,7 +24,8 @@ Where a tool enforces a rule (Prettier, ESLint, ruff, mypy, TypeScript), the too
 - Comments say why, not what: the constraint, the decision or the trap. Name the ADR or the doc when one holds the reason (`see ADR 0020`, `docs/design.md#budgets`).
 - Plain words and short sentences, in the voice of the existing code: "A URL, not key=value: the service's settings take only URLs."
 - Every TypeScript module starts with a comment saying what it is for. Public functions and types get a one-line doc comment when the name doesn't say it all.
-- In TypeScript, no commented-out code, and a TODO names the gap, why it's left for now, and its issue. Ruff checks both in Python.
+- No commented-out code in TypeScript; ruff finds it in Python.
+- A TODO names the gap and why it's left for now, with an issue number when there is one. Ruff requires the issue in Python.
 - A change in behaviour that a runbook or `docs/design.md` describes updates that doc in the same branch, as a `docs(...)` commit.
 
 ## TypeScript
@@ -48,7 +49,7 @@ ruff (`E, W, F, I, B, UP, SIM, RUF, S, PT, TID, ERA, TD003, PGH, D100, D104`) an
 - **Errors are specific types** with a docstring, subclassing the closest built-in (`CaseNotFoundError(LookupError)`), and carry the data a caller needs.
 - **SQL is parameterised.** Identifiers go through `psycopg.sql.Identifier`. Never build SQL with f-strings.
 - **Async all the way** in the agent service and core: no blocking calls on the event loop.
-- `agent-core` is a library: no settings. `apps/agent` is the shell that wires it up.
+- `agent-core` is a library: no settings and no environment reads, `os.getenv` included, which ruff doesn't ban. `apps/agent` is the shell that wires it up.
 
 ## Tests
 
