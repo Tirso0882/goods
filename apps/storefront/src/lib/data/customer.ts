@@ -1,10 +1,10 @@
 "use server"
 
 import { sdk } from "@lib/config"
+import { isExistingIdentityError } from "@lib/util/existing-identity"
 import { formText } from "@lib/util/form-data"
 import medusaError from "@lib/util/medusa-error"
 import { HttpTypes } from "@medusajs/types"
-import { FetchError } from "@medusajs/js-sdk"
 import { revalidateTag } from "next/cache"
 import { redirect } from "next/navigation"
 import {
@@ -106,11 +106,7 @@ export async function signup(
     // An existing identity (for example, an admin user with the same email) is
     // expected and handled: the customer can still log in to link a customer
     // record. Any other error is surfaced.
-    if (
-      !(error instanceof FetchError) ||
-      error.statusText !== "Unauthorized" ||
-      error.message !== "Identity with email already exists"
-    ) {
+    if (!isExistingIdentityError(error)) {
       return { state: "error", error: String(error) }
     }
   }
