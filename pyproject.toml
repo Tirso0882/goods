@@ -3,6 +3,7 @@
 #
 #   uv sync                     # all three packages and the dev tools
 #   uv run ruff check && uv run ruff format --check
+#   uv run scripts/check_suppression_reasons.py
 #   uv run mypy
 #   uv run pytest
 #
