@@ -1,5 +1,10 @@
 // What the support agent answers, read once where it enters the storefront.
 //
+// The roles and the case statuses copy `Role` and `CaseStatus` in
+// packages/agent-core/src/agent_core/cases.py by hand: a change to one changes
+// the other. A status the agent sends that isn't listed here makes every
+// answer unreadable, and the chat shows chat_unavailable.
+//
 // Its test runs with `node --test`. No imports, so `node --test` runs it
 // without Next.
 

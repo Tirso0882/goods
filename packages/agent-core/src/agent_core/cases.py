@@ -20,6 +20,9 @@ from psycopg.rows import class_row
 
 from agent_core.handoff import HANDOFF_PRIORITY, HandoffPriority, HandoffReason
 
+# apps/storefront/src/lib/chat/agent-answers.ts copies Role and CaseStatus by
+# hand and rejects an answer with a value it doesn't list: a change here changes
+# it too, or every chat answer reads as chat_unavailable.
 Role = Literal["shopper", "agent", "system"]
 CaseStatus = Literal[
     "open", "agent_working", "awaiting_approval", "handed_off", "failed", "resolved"
