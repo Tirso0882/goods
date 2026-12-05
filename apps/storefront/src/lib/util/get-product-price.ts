@@ -1,14 +1,16 @@
 import { HttpTypes } from "@medusajs/types"
 import { getPercentageDiff } from "./get-percentage-diff"
 import { convertToLocale } from "./money"
+import { variantAmounts } from "./variant-amounts"
 
 export const getPricesForVariant = (variant: HttpTypes.StoreProductVariant) => {
   const price = variant?.calculated_price
-  if (!price?.calculated_amount || price.original_amount === null) {
+  const amounts = variantAmounts(price)
+  if (!price || !amounts) {
     return null
   }
 
-  const { calculated_amount, original_amount } = price
+  const { calculated: calculated_amount, original: original_amount } = amounts
   // Without a currency the amounts show as plain numbers.
   const currency_code = price.currency_code ?? ""
 
