@@ -40,7 +40,7 @@ def main() -> None:
         print(asyncio.run(handoffs(str(settings.database_url))))
         return
     # All interfaces inside the container; Compose publishes no host port.
-    uvicorn.run(create_app(settings), host="0.0.0.0", port=settings.port)  # noqa: S104
+    uvicorn.run(create_app(settings), host="0.0.0.0", port=settings.port)  # noqa: S104 - in the container only, see above
 
 
 if __name__ == "__main__":
