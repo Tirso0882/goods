@@ -10,7 +10,7 @@
 # Postgres 17 to match the pgvector image the store runs: pg_dump refuses a
 # newer server, and pg_restore reads dumps from its own major or older.
 # Dependabot skips majors here, so it never bumps past the server.
-FROM postgres:17.11-alpine3.24@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+FROM postgres:17.12-alpine3.24@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
 
 # age encrypts to a public key, so the cron can't decrypt what it wrote.
 # rclone talks to R2's S3 API and mirrors the media bucket.
