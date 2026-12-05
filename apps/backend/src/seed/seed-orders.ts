@@ -55,6 +55,28 @@ import {
 const COUNTRY = 'pl'
 const CURRENCY = 'pln'
 
+type Maybe<T> = T | null | undefined
+
+const present = <T>(values: Maybe<Maybe<T>[]>): T[] =>
+  (values ?? []).filter((v): v is T => v != null)
+
+/** The value the seed keyed under `key`, or an error naming what is missing. */
+function lookup<V>(map: Map<string, V>, key: string, what: string): V {
+  const value = map.get(key)
+  if (value === undefined) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, `No ${what} for "${key}".`)
+  }
+  return value
+}
+
+/** An ID a workflow should have returned, or an error saying which one didn't. */
+function created(id: Maybe<string>, what: string): string {
+  if (!id) {
+    throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `${what} returned no ID.`)
+  }
+  return id
+}
+
 export async function ensureCustomers(container: MedusaContainer): Promise<Map<string, string>> {
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -89,7 +111,7 @@ export async function ensureCustomers(container: MedusaContainer): Promise<Map<s
     fields: ['id', 'email'],
     filters: { email: emails },
   })
-  return new Map(all.map((c) => [c.email!, c.id]))
+  return new Map(all.flatMap((c) => (c.email ? [[c.email, c.id] as const] : [])))
 }
 
 type Store = { regionId: string; salesChannelId: string; customerIds: Map<string, string> }
@@ -103,7 +125,12 @@ export async function ensureOrders(container: MedusaContainer, store: Store) {
     fields: ['id', 'metadata'],
     filters: { email: CUSTOMERS.map((c) => c.email) },
   })
-  const orderIds = new Map(existing.map((o) => [o.metadata?.seed_key as string, o.id]))
+  const orderIds = new Map(
+    existing.flatMap((o) => {
+      const seedKey = o.metadata?.seed_key
+      return typeof seedKey === 'string' ? [[seedKey, o.id] as const] : []
+    })
+  )
   const missing = ORDERS.filter((o) => !orderIds.has(o.key))
   const ctx = await seedContext(container)
 
@@ -113,7 +140,7 @@ export async function ensureOrders(container: MedusaContainer, store: Store) {
   logger.info(missing.length ? `Placed ${missing.length} order(s).` : 'All orders exist. Skipping.')
 
   for (const fixture of ORDERS) {
-    await advanceOrder(container, orderIds.get(fixture.key)!, fixture, ctx)
+    await advanceOrder(container, lookup(orderIds, fixture.key, 'order'), fixture, ctx)
   }
   logger.info(`Orders ready: ${ORDERS.length} in their fixture states.`)
 }
@@ -153,7 +180,7 @@ async function seedContext(container: MedusaContainer): Promise<SeedContext> {
   }
 
   return {
-    variantIds: new Map(variants.map((v) => [v.sku!, v.id])),
+    variantIds: new Map(variants.flatMap((v) => (v.sku ? [[v.sku, v.id] as const] : []))),
     shippingOptionIds: new Map(
       shippingOptions
         .filter((o) => o.service_zone?.geo_zones?.some((g) => g?.country_code === COUNTRY))
@@ -166,7 +193,7 @@ async function seedContext(container: MedusaContainer): Promise<SeedContext> {
 
 async function ensureReturnReasons(container: MedusaContainer): Promise<Map<string, string>> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
-  const values = RETURN_REASONS.map((r) => r.value as string)
+  const values: string[] = RETURN_REASONS.map((r) => r.value)
 
   const { data: existing } = await query.graph({
     entity: 'return_reason',
@@ -196,7 +223,13 @@ async function placeOrder(
   ctx: SeedContext
 ): Promise<string> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
-  const customer = CUSTOMERS.find((c) => c.email === fixture.email)!
+  const customer = CUSTOMERS.find((c) => c.email === fixture.email)
+  if (!customer) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `No fixture customer for "${fixture.email}".`
+    )
+  }
 
   const { result: cart } = await createCartWorkflow(container).run({
     input: {
@@ -208,7 +241,7 @@ async function placeOrder(
       shipping_address: address(customer),
       billing_address: address(customer),
       items: fixture.items.map((i) => ({
-        variant_id: ctx.variantIds.get(i.sku)!,
+        variant_id: lookup(ctx.variantIds, i.sku, 'variant'),
         quantity: i.quantity,
       })),
       metadata: { seed_key: fixture.key },
@@ -216,7 +249,10 @@ async function placeOrder(
   })
 
   await addShippingMethodToCartWorkflow(container).run({
-    input: { cart_id: cart.id, options: [{ id: ctx.shippingOptionIds.get(fixture.shipping)! }] },
+    input: {
+      cart_id: cart.id,
+      options: [{ id: lookup(ctx.shippingOptionIds, fixture.shipping, 'shipping option') }],
+    },
   })
   await createPaymentCollectionForCartWorkflow(container).run({ input: { cart_id: cart.id } })
 
@@ -229,7 +265,10 @@ async function placeOrder(
   })
   await createPaymentSessionsWorkflow(container).run({
     input: {
-      payment_collection_id: withCollection.payment_collection!.id,
+      payment_collection_id: created(
+        withCollection?.payment_collection?.id,
+        'Creating the payment collection'
+      ),
       provider_id: 'pp_system_default',
     },
   })
@@ -238,7 +277,46 @@ async function placeOrder(
   return result.id
 }
 
-async function loadOrder(container: MedusaContainer, orderId: string) {
+/** Amounts and quantities may come as numbers, strings or BigNumbers; read them with `Number`. */
+type Numeric = unknown
+
+/** The order fields `loadOrder` reads. */
+type Order = {
+  id: string
+  status: Maybe<string>
+  items: Maybe<
+    Maybe<{
+      id: string
+      variant_sku?: Maybe<string>
+      quantity: Numeric
+      unit_price: Numeric
+      // Not on the generated type, but `items.*` returns it.
+      detail?: Maybe<{ fulfilled_quantity?: Numeric }>
+    }>[]
+  >
+  payment_collections: Maybe<
+    Maybe<{
+      payments?: Maybe<
+        Maybe<{
+          id: string
+          captures?: Maybe<Maybe<{ amount: Numeric }>[]>
+          refunds?: Maybe<Maybe<{ amount: Numeric }>[]>
+        }>[]
+      >
+    }>[]
+  >
+  fulfillments: Maybe<
+    Maybe<{
+      id: string
+      shipped_at?: Maybe<Date | string>
+      delivered_at?: Maybe<Date | string>
+      canceled_at?: Maybe<Date | string>
+      items?: Maybe<Maybe<{ line_item_id?: Maybe<string>; quantity: Numeric }>[]>
+    }>[]
+  >
+}
+
+async function loadOrder(container: MedusaContainer, orderId: string): Promise<Order> {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
   const {
     data: [order],
@@ -263,7 +341,6 @@ async function loadOrder(container: MedusaContainer, orderId: string) {
   })
   return order
 }
-type Order = Awaited<ReturnType<typeof loadOrder>>
 
 async function loadAfterSales(container: MedusaContainer, orderId: string) {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
@@ -292,19 +369,16 @@ async function loadAfterSales(container: MedusaContainer, orderId: string) {
 }
 
 const items = (order: Order) =>
-  (order.items ?? []).map((i) => ({
-    id: i!.id,
-    sku: i!.variant_sku,
-    quantity: Number(i!.quantity),
-    unit_price: Number(i!.unit_price),
-    // Not on the generated type, but `items.*` returns it.
-    fulfilled: Number(
-      (i as { detail?: { fulfilled_quantity?: number } }).detail?.fulfilled_quantity ?? 0
-    ),
+  present(order.items).map((i) => ({
+    id: i.id,
+    sku: i.variant_sku,
+    quantity: Number(i.quantity),
+    unit_price: Number(i.unit_price),
+    fulfilled: Number(i.detail?.fulfilled_quantity ?? 0),
   }))
 
 const payments = (order: Order) =>
-  (order.payment_collections ?? []).flatMap((pc) => pc?.payments ?? []).filter((p) => !!p)
+  present(order.payment_collections).flatMap((pc) => present(pc.payments))
 
 /** Every order is paid first; canceling a paid order refunds it. */
 async function advanceOrder(
@@ -382,19 +456,19 @@ async function sendItems(
   }
 
   // IDs sort by creation, so each parcel keeps its number across re-runs.
-  const fulfillments = ((await loadOrder(container, orderId)).fulfillments ?? [])
-    .filter((f) => f && !f.canceled_at)
-    .sort((a, b) => a!.id.localeCompare(b!.id))
+  const fulfillments = present((await loadOrder(container, orderId)).fulfillments)
+    .filter((f) => !f.canceled_at)
+    .sort((a, b) => a.id.localeCompare(b.id))
   for (const [parcel, f] of fulfillments.entries()) {
-    if (f!.shipped_at) continue
+    if (f.shipped_at) continue
     const tracking_number = trackingNumber(seedKey, parcel + 1)
     await createOrderShipmentWorkflow(container).run({
       input: {
         order_id: orderId,
-        fulfillment_id: f!.id,
-        items: (f!.items ?? []).map((i) => ({
-          id: i!.line_item_id!,
-          quantity: Number(i!.quantity),
+        fulfillment_id: f.id,
+        items: present(f.items).map((i) => ({
+          id: created(i.line_item_id, 'Fulfilling the line item'),
+          quantity: Number(i.quantity),
         })),
         labels: [
           {
@@ -410,9 +484,9 @@ async function sendItems(
     return
   }
 
-  for (const f of fulfillments.filter((f) => !f!.delivered_at)) {
+  for (const f of fulfillments.filter((f) => !f.delivered_at)) {
     await markOrderFulfillmentAsDeliveredWorkflow(container).run({
-      input: { orderId, fulfillmentId: f!.id },
+      input: { orderId, fulfillmentId: f.id },
     })
   }
 }
@@ -436,14 +510,15 @@ async function ensureReturn(
     const { result: change } = await beginReturnOrderWorkflow(container).run({
       input: { order_id: orderId, location_id: ctx.locationId, description: fixture.note },
     })
+    const returnId = created(change.return_id, 'Beginning the return')
     await requestItemReturnWorkflow(container).run({
       input: {
-        return_id: change.return_id!,
+        return_id: returnId,
         items: returned.map((i) => ({ ...i, reason_id: ctx.reasonIds.get(fixture.reason) })),
       },
     })
-    await confirmReturnRequestWorkflow(container).run({ input: { return_id: change.return_id! } })
-    orderReturn = { id: change.return_id!, status: 'requested' }
+    await confirmReturnRequestWorkflow(container).run({ input: { return_id: returnId } })
+    orderReturn = { id: returnId, status: 'requested' }
   }
 
   if (fixture.state !== 'return-requested' && orderReturn.status !== 'received') {
@@ -489,11 +564,12 @@ async function ensureExchange(
     const { result: change } = await beginExchangeOrderWorkflow(container).run({
       input: { order_id: orderId, description: fixture.note },
     })
-    const exchangeId = change.exchange_id!
+    const exchangeId = created(change.exchange_id, 'Beginning the exchange')
     await orderExchangeRequestItemReturnWorkflow(container).run({
       input: {
         exchange_id: exchangeId,
         // The workflow creates the exchange's return when it has none yet.
+        // eslint-disable-next-line no-restricted-syntax -- Medusa types return_id as required, but this workflow never reads it: it finds or creates the exchange's return itself
         return_id: undefined as unknown as string,
         location_id: ctx.locationId,
         items: returned.map((i) => ({ ...i, reason_id: ctx.reasonIds.get(fixture.reason) })),
@@ -502,14 +578,19 @@ async function ensureExchange(
     await orderExchangeAddNewItemWorkflow(container).run({
       input: {
         exchange_id: exchangeId,
-        items: [{ variant_id: ctx.variantIds.get(fixture.new_sku)!, quantity: item.quantity }],
+        items: [
+          {
+            variant_id: lookup(ctx.variantIds, fixture.new_sku, 'variant'),
+            quantity: item.quantity,
+          },
+        ],
       },
     })
     // Without an outbound shipping method, confirming reserves no stock and the item can't be fulfilled.
     await createExchangeShippingMethodWorkflow(container).run({
       input: {
         exchange_id: exchangeId,
-        shipping_option_id: ctx.shippingOptionIds.get(fixture.shipping)!,
+        shipping_option_id: lookup(ctx.shippingOptionIds, fixture.shipping, 'shipping option'),
         custom_amount: 0,
       },
     })
@@ -517,16 +598,17 @@ async function ensureExchange(
   }
 
   const { exchange, returns } = await loadAfterSales(container, orderId)
-  const exchangeReturn = returns.find((r) => r.id === exchange!.return_id)
+  const exchangeReturnId = created(exchange?.return_id, 'Confirming the exchange')
+  const exchangeReturn = returns.find((r) => r.id === exchangeReturnId)
   if (exchangeReturn?.status !== 'received') {
-    await receiveReturn(container, exchange!.return_id!, returned, fixture)
+    await receiveReturn(container, exchangeReturnId, returned, fixture)
   }
 }
 
 async function ensureClaim(
   container: MedusaContainer,
   orderId: string,
-  fixture: Extract<FixtureOrder, { claim_sku: string }>,
+  fixture: ClaimFixture,
   ctx: SeedContext
 ) {
   if ((await loadAfterSales(container, orderId)).claim) {
@@ -535,7 +617,7 @@ async function ensureClaim(
   const order = await loadOrder(container, orderId)
 
   const replace = fixture.state === 'claim-replaced'
-  const item = items(order).find((i) => i.sku === fixture.claim_sku)!
+  const item = claimedItem(order, fixture)
   const { result: change } = await beginClaimOrderWorkflow(container).run({
     input: {
       order_id: orderId,
@@ -543,13 +625,13 @@ async function ensureClaim(
       description: fixture.note,
     },
   })
-  const claimId = change.claim_id!
+  const claimId = created(change.claim_id, 'Beginning the claim')
 
   await orderClaimItemWorkflow(container).run({
     input: {
       claim_id: claimId,
       items: [
-        { id: item.id, quantity: item.quantity, reason: fixture.claim_reason as ClaimReason },
+        { id: item.id, quantity: item.quantity, reason: claimReasonOf(fixture.claim_reason) },
       ],
     },
   })
@@ -557,18 +639,47 @@ async function ensureClaim(
     await orderClaimAddNewItemWorkflow(container).run({
       input: {
         claim_id: claimId,
-        items: [{ variant_id: ctx.variantIds.get(item.sku!)!, quantity: item.quantity }],
+        items: [
+          {
+            // The claimed item was found by this SKU.
+            variant_id: lookup(ctx.variantIds, fixture.claim_sku, 'variant'),
+            quantity: item.quantity,
+          },
+        ],
       },
     })
     await createClaimShippingMethodWorkflow(container).run({
       input: {
         claim_id: claimId,
-        shipping_option_id: ctx.shippingOptionIds.get(fixture.shipping)!,
+        shipping_option_id: lookup(ctx.shippingOptionIds, fixture.shipping, 'shipping option'),
         custom_amount: 0,
       },
     })
   }
   await confirmClaimRequestWorkflow(container).run({ input: { claim_id: claimId } })
+}
+
+type ClaimFixture = Extract<FixtureOrder, { claim_sku: string }>
+
+/** The order's item the fixture claims for. */
+function claimedItem(order: Order, fixture: ClaimFixture) {
+  const item = items(order).find((i) => i.sku === fixture.claim_sku)
+  if (!item) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `No item with SKU "${fixture.claim_sku}" on order ${order.id}.`
+    )
+  }
+  return item
+}
+
+/** Medusa's claim reason with the fixture's value. */
+function claimReasonOf(reason: ClaimFixture['claim_reason']): ClaimReason {
+  const claimReason = Object.values(ClaimReason).find((r) => r === reason)
+  if (!claimReason) {
+    throw new MedusaError(MedusaError.Types.INVALID_DATA, `"${reason}" is not a claim reason.`)
+  }
+  return claimReason
 }
 
 /**
@@ -579,8 +690,10 @@ async function ensureClaim(
 async function ensureRefund(container: MedusaContainer, orderId: string, fixture: FixtureOrder) {
   const order = await loadOrder(container, orderId)
   const paid = payments(order)
-  const captured = paid.flatMap((p) => p.captures ?? []).reduce((s, c) => s + Number(c!.amount), 0)
-  const refunded = paid.flatMap((p) => p.refunds ?? []).reduce((s, r) => s + Number(r!.amount), 0)
+  const captured = paid
+    .flatMap((p) => present(p.captures))
+    .reduce((s, c) => s + Number(c.amount), 0)
+  const refunded = paid.flatMap((p) => present(p.refunds)).reduce((s, r) => s + Number(r.amount), 0)
 
   let owed = 0
   if (fixture.state === 'return-approved') {
@@ -588,7 +701,7 @@ async function ensureRefund(container: MedusaContainer, orderId: string, fixture
   } else if (fixture.state === 'return-deducted') {
     owed = captured - fixture.deduction_pln
   } else if (fixture.state === 'claim-refunded') {
-    const item = items(order).find((i) => i.sku === fixture.claim_sku)!
+    const item = claimedItem(order, fixture)
     owed = item.unit_price * item.quantity
   }
 

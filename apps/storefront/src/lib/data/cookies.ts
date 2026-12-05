@@ -1,5 +1,9 @@
 import "server-only"
 import { cookies as nextCookies } from "next/headers"
+import {
+  type PendingCustomer,
+  readPendingCustomer,
+} from "@lib/util/pending-customer"
 
 export const getAuthHeaders = async (): Promise<
   { authorization: string } | Record<string, never>
@@ -72,12 +76,7 @@ export const removeAuthToken = async () => {
   })
 }
 
-export type PendingCustomer = {
-  email: string
-  first_name?: string
-  last_name?: string
-  phone?: string
-}
+export type { PendingCustomer }
 
 // During the email verification flow the customer record isn't created until
 // the customer verifies their email and logs in. We temporarily persist the
@@ -95,17 +94,7 @@ export const setPendingCustomer = async (customer: PendingCustomer) => {
 
 export const getPendingCustomer = async (): Promise<PendingCustomer | null> => {
   const cookies = await nextCookies()
-  const value = cookies.get("_medusa_pending_customer")?.value
-
-  if (!value) {
-    return null
-  }
-
-  try {
-    return JSON.parse(value) as PendingCustomer
-  } catch {
-    return null
-  }
+  return readPendingCustomer(cookies.get("_medusa_pending_customer")?.value)
 }
 
 export const removePendingCustomer = async () => {

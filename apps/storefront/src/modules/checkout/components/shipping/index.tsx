@@ -20,27 +20,54 @@ type ShippingProps = {
   availableShippingMethods: HttpTypes.StoreCartShippingOption[] | null
 }
 
-function formatAddress(address: HttpTypes.StoreCartAddress) {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null
+
+// Medusa's shipping option type has no `service_zone`, but the options listed
+// for a cart carry it, with the fulfillment set that says whether an option
+// is a pickup.
+function fulfillmentSetOf(option: HttpTypes.StoreCartShippingOption) {
+  if (!("service_zone" in option) || !isRecord(option.service_zone)) {
+    return undefined
+  }
+  const fulfillmentSet = option.service_zone.fulfillment_set
+  return isRecord(fulfillmentSet) ? fulfillmentSet : undefined
+}
+
+const isPickupOption = (option: HttpTypes.StoreCartShippingOption) =>
+  fulfillmentSetOf(option)?.type === "pickup"
+
+// The address of the stock location a pickup option is collected from.
+function pickupAddressOf(option: HttpTypes.StoreCartShippingOption) {
+  const location = fulfillmentSetOf(option)?.location
+  if (!isRecord(location) || !isRecord(location.address)) {
+    return undefined
+  }
+  return location.address
+}
+
+function formatAddress(address: Record<string, unknown> | undefined) {
   if (!address) {
     return ""
   }
 
+  const { address_1, address_2, postal_code, city, country_code } = address
   let ret = ""
 
-  if (address.address_1) {
-    ret += ` ${address.address_1}`
+  if (address_1) {
+    ret += ` ${address_1}`
   }
 
-  if (address.address_2) {
-    ret += `, ${address.address_2}`
+  if (address_2) {
+    ret += `, ${address_2}`
   }
 
-  if (address.postal_code) {
-    ret += `, ${address.postal_code} ${address.city}`
+  if (postal_code) {
+    ret += `, ${postal_code} ${city}`
   }
 
-  if (address.country_code) {
-    ret += `, ${address.country_code.toUpperCase()}`
+  if (typeof country_code === "string" && country_code) {
+    ret += `, ${country_code.toUpperCase()}`
   }
 
   return ret
@@ -70,34 +97,34 @@ const Shipping: React.FC<ShippingProps> = ({
   const isOpen = searchParams.get("step") === "delivery"
 
   const _shippingMethods = availableShippingMethods?.filter(
-    (sm) =>
-      (
-        sm as unknown as {
-          service_zone?: {
-            fulfillment_set?: {
-              type?: string
-              location?: { address: HttpTypes.StoreCartAddress }
-            }
-          }
-        }
-      ).service_zone?.fulfillment_set?.type !== "pickup"
+    (sm) => !isPickupOption(sm)
   )
 
-  const _pickupMethods = availableShippingMethods?.filter(
-    (sm) =>
-      (
-        sm as unknown as {
-          service_zone?: {
-            fulfillment_set?: {
-              type?: string
-              location?: { address: HttpTypes.StoreCartAddress }
-            }
-          }
-        }
-      ).service_zone?.fulfillment_set?.type === "pickup"
-  )
+  const _pickupMethods = availableShippingMethods?.filter(isPickupOption)
 
   const hasPickupOptions = !!_pickupMethods?.length
+
+  const lastShippingMethod = cart.shipping_methods?.at(-1)
+
+  // A delivery option's price: flat, calculated for the cart, or still loading.
+  const shippingPriceOf = (option: HttpTypes.StoreCartShippingOption) => {
+    if (option.price_type === "flat") {
+      return convertToLocale({
+        amount: option.amount,
+        currency_code: cart?.currency_code,
+      })
+    }
+    if (calculatedPricesMap[option.id]) {
+      return convertToLocale({
+        amount: calculatedPricesMap[option.id],
+        currency_code: cart?.currency_code,
+      })
+    }
+    if (isLoadingPrices) {
+      return <Loader />
+    }
+    return "-"
+  }
 
   useEffect(() => {
     setIsLoadingPrices(true)
@@ -294,21 +321,7 @@ const Shipping: React.FC<ShippingProps> = ({
                           </span>
                         </div>
                         <span className="justify-self-end text-ui-fg-base">
-                          {option.price_type === "flat" ? (
-                            convertToLocale({
-                              amount: option.amount!,
-                              currency_code: cart?.currency_code,
-                            })
-                          ) : calculatedPricesMap[option.id] ? (
-                            convertToLocale({
-                              amount: calculatedPricesMap[option.id],
-                              currency_code: cart?.currency_code,
-                            })
-                          ) : isLoadingPrices ? (
-                            <Loader />
-                          ) : (
-                            "-"
-                          )}
+                          {shippingPriceOf(option)}
                         </span>
                       </Radio>
                     )
@@ -364,26 +377,13 @@ const Shipping: React.FC<ShippingProps> = ({
                                 {option.name}
                               </span>
                               <span className="text-base-regular text-ui-fg-muted">
-                                {formatAddress(
-                                  (
-                                    option as unknown as {
-                                      service_zone?: {
-                                        fulfillment_set?: {
-                                          location?: {
-                                            address: HttpTypes.StoreCartAddress
-                                          }
-                                        }
-                                      }
-                                    }
-                                  ).service_zone?.fulfillment_set?.location
-                                    ?.address as HttpTypes.StoreCartAddress
-                                )}
+                                {formatAddress(pickupAddressOf(option))}
                               </span>
                             </div>
                           </div>
                           <span className="justify-self-end text-ui-fg-base">
                             {convertToLocale({
-                              amount: option.amount!,
+                              amount: option.amount,
                               currency_code: cart?.currency_code,
                             })}
                           </span>
@@ -416,15 +416,15 @@ const Shipping: React.FC<ShippingProps> = ({
       ) : (
         <div>
           <div className="text-small-regular">
-            {cart && (cart.shipping_methods?.length ?? 0) > 0 && (
+            {cart && lastShippingMethod && (
               <div className="flex flex-col w-1/3">
                 <Text className="txt-medium-plus text-ui-fg-base mb-1">
                   Method
                 </Text>
                 <Text className="txt-medium text-ui-fg-subtle">
-                  {cart.shipping_methods!.at(-1)!.name}{" "}
+                  {lastShippingMethod.name}{" "}
                   {convertToLocale({
-                    amount: cart.shipping_methods!.at(-1)!.amount!,
+                    amount: lastShippingMethod.amount,
                     currency_code: cart?.currency_code,
                   })}
                 </Text>

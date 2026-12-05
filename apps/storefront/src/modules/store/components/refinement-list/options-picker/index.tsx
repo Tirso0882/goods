@@ -64,7 +64,7 @@ const OptionsPicker = ({
       <Accordion.Root
         type="multiple"
         value={openItems}
-        onValueChange={(values) => setOpenItems(values as string[])}
+        onValueChange={setOpenItems}
         className="flex flex-col gap-y-3 pr-6"
       >
         {options.map((option) => {

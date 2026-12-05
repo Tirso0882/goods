@@ -48,6 +48,54 @@ const StoreHits = ({ hitsPerPage, currencyCode }: StoreHitsProps) => {
 
   const showSkeleton = hasNoResultsYet || (isSearching && isPagingOnly)
 
+  // The listing's products, a skeleton while they load, or a note that no
+  // product matched the filters.
+  const productsContent = () => {
+    if (showSkeleton) {
+      return <SkeletonProductGrid numberOfProducts={hitsPerPage} />
+    }
+    if (!items.length) {
+      return (
+        <Text
+          className="py-16 text-center text-ui-fg-subtle"
+          data-testid="no-products"
+        >
+          No products matched these filters.
+        </Text>
+      )
+    }
+    return (
+      <ul
+        className="grid grid-cols-2 w-full small:grid-cols-3 medium:grid-cols-4 gap-x-6 gap-y-8"
+        data-testid="products-list"
+      >
+        {items.map((hit) =>
+          hit.handle ? (
+            <li key={hit.objectID}>
+              <LocalizedClientLink
+                href={`/products/${hit.handle}`}
+                className="group"
+              >
+                <div data-testid="product-wrapper">
+                  <Thumbnail thumbnail={hit.thumbnail} size="full" />
+                  <div className="flex txt-compact-medium mt-4 justify-between">
+                    <Text
+                      className="text-ui-fg-subtle"
+                      data-testid="product-title"
+                    >
+                      {hit.title}
+                    </Text>
+                    <HitPrice hit={hit} currencyCode={currencyCode} />
+                  </div>
+                </div>
+              </LocalizedClientLink>
+            </li>
+          ) : null
+        )}
+      </ul>
+    )
+  }
+
   if (status === "error") {
     return (
       <Text
@@ -62,45 +110,7 @@ const StoreHits = ({ hitsPerPage, currencyCode }: StoreHitsProps) => {
 
   return (
     <>
-      {showSkeleton ? (
-        <SkeletonProductGrid numberOfProducts={hitsPerPage} />
-      ) : !items.length ? (
-        <Text
-          className="py-16 text-center text-ui-fg-subtle"
-          data-testid="no-products"
-        >
-          No products matched these filters.
-        </Text>
-      ) : (
-        <ul
-          className="grid grid-cols-2 w-full small:grid-cols-3 medium:grid-cols-4 gap-x-6 gap-y-8"
-          data-testid="products-list"
-        >
-          {items.map((hit) =>
-            hit.handle ? (
-              <li key={hit.objectID}>
-                <LocalizedClientLink
-                  href={`/products/${hit.handle}`}
-                  className="group"
-                >
-                  <div data-testid="product-wrapper">
-                    <Thumbnail thumbnail={hit.thumbnail} size="full" />
-                    <div className="flex txt-compact-medium mt-4 justify-between">
-                      <Text
-                        className="text-ui-fg-subtle"
-                        data-testid="product-title"
-                      >
-                        {hit.title}
-                      </Text>
-                      <HitPrice hit={hit} currencyCode={currencyCode} />
-                    </div>
-                  </div>
-                </LocalizedClientLink>
-              </li>
-            ) : null
-          )}
-        </ul>
-      )}
+      {productsContent()}
       <SearchPagination />
     </>
   )

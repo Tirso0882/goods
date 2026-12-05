@@ -22,7 +22,7 @@ type Maybe<T> = T | null | undefined
 
 export type MedusaOrderView = {
   display_id: Maybe<number | string>
-  created_at: Maybe<Date | string>
+  created_at: Date | string
   status: Maybe<string>
   items: Maybe<
     Maybe<{
@@ -63,7 +63,8 @@ export type MedusaAfterSales = {
   }[]
 }
 
-const time = (value: Maybe<Date | string>) => new Date(value as string | Date).getTime()
+// A missing time sorts first, as the epoch.
+const time = (value: Maybe<Date | string>) => new Date(value ?? 0).getTime()
 const present = <T>(values: Maybe<Maybe<T>[]>): T[] =>
   (values ?? []).filter((v): v is T => v != null)
 
@@ -129,7 +130,7 @@ export function toPortOrder(order: MedusaOrderView, afterSales: MedusaAfterSales
 
   return {
     order_number: String(order.display_id),
-    placed_at: new Date(order.created_at as string | Date).toISOString(),
+    placed_at: new Date(order.created_at).toISOString(),
     status: statusOf(order, after_sale),
     after_sale,
     items: present(order.items)
@@ -143,7 +144,8 @@ export function toPortOrder(order: MedusaOrderView, afterSales: MedusaAfterSales
     shipping_method: chosen?.name ?? '',
     tracking: parcelsOf(order)
       .flatMap((f) => present(f.labels))
-      .filter((l) => !!l.tracking_number)
-      .map((l) => ({ number: l.tracking_number!, url: l.tracking_url || null })),
+      .flatMap((l) =>
+        l.tracking_number ? [{ number: l.tracking_number, url: l.tracking_url || null }] : []
+      ),
   }
 }

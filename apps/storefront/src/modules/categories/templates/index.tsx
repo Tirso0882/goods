@@ -28,7 +28,7 @@ export default function CategoryTemplate({
 
   if (!category || !countryCode) notFound()
 
-  const parents = [] as HttpTypes.StoreProductCategory[]
+  const parents: HttpTypes.StoreProductCategory[] = []
 
   const getParents = (category: HttpTypes.StoreProductCategory) => {
     if (category.parent_category) {

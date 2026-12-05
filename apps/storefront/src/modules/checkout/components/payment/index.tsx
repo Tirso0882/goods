@@ -4,6 +4,7 @@ import { isStripeLike, paymentInfoMap } from "@lib/constants"
 import { initiatePaymentSession } from "@lib/data/cart"
 import { CheckCircleSolid, CreditCard } from "@medusajs/icons"
 import ErrorMessage from "@modules/checkout/components/error-message"
+import { isPaidByGiftCard } from "@modules/checkout/paid-by-gift-card"
 import PaymentContainer, {
   StripePaymentContainer,
 } from "@modules/checkout/components/payment-container"
@@ -53,16 +54,63 @@ const Payment = ({
     }
   }
 
-  const paidByGiftcard = !!(
-    (cart as unknown as Record<string, unknown>)?.gift_cards &&
-    ((cart as unknown as Record<string, unknown>)?.gift_cards as unknown[])
-      ?.length > 0 &&
-    cart?.total === 0
-  )
+  const paidByGiftcard = isPaidByGiftCard(cart)
 
   const paymentReady =
     (activeSession && (cart?.shipping_methods?.length ?? 0) !== 0) ||
     paidByGiftcard
+
+  // The chosen payment method, shown once the payment step is done.
+  const paymentSummary = () => {
+    if (cart && paymentReady && activeSession) {
+      return (
+        <div className="flex items-start gap-x-1 w-full">
+          <div className="flex flex-col w-1/3">
+            <Text className="txt-medium-plus text-ui-fg-base mb-1">
+              Payment method
+            </Text>
+            <Text
+              className="txt-medium text-ui-fg-subtle"
+              data-testid="payment-method-summary"
+            >
+              {paymentInfoMap[activeSession?.provider_id]?.title ||
+                activeSession?.provider_id}
+            </Text>
+          </div>
+          <div className="flex flex-col w-1/3">
+            <Text className="txt-medium-plus text-ui-fg-base mb-1">
+              Payment details
+            </Text>
+            <div
+              className="flex gap-2 txt-medium text-ui-fg-subtle items-center"
+              data-testid="payment-details-summary"
+            >
+              <Container className="flex items-center h-7 w-fit p-2 bg-ui-button-neutral-hover">
+                {paymentInfoMap[selectedPaymentMethod]?.icon || <CreditCard />}
+              </Container>
+              <Text>Another step will appear</Text>
+            </div>
+          </div>
+        </div>
+      )
+    }
+    if (paidByGiftcard) {
+      return (
+        <div className="flex flex-col w-1/3">
+          <Text className="txt-medium-plus text-ui-fg-base mb-1">
+            Payment method
+          </Text>
+          <Text
+            className="txt-medium text-ui-fg-subtle"
+            data-testid="payment-method-summary"
+          >
+            Gift card
+          </Text>
+        </div>
+      )
+    }
+    return null
+  }
 
   const createQueryString = useCallback(
     (name: string, value: string) => {
@@ -209,52 +257,7 @@ const Payment = ({
           </Button>
         </div>
 
-        <div className={isOpen ? "hidden" : "block"}>
-          {cart && paymentReady && activeSession ? (
-            <div className="flex items-start gap-x-1 w-full">
-              <div className="flex flex-col w-1/3">
-                <Text className="txt-medium-plus text-ui-fg-base mb-1">
-                  Payment method
-                </Text>
-                <Text
-                  className="txt-medium text-ui-fg-subtle"
-                  data-testid="payment-method-summary"
-                >
-                  {paymentInfoMap[activeSession?.provider_id]?.title ||
-                    activeSession?.provider_id}
-                </Text>
-              </div>
-              <div className="flex flex-col w-1/3">
-                <Text className="txt-medium-plus text-ui-fg-base mb-1">
-                  Payment details
-                </Text>
-                <div
-                  className="flex gap-2 txt-medium text-ui-fg-subtle items-center"
-                  data-testid="payment-details-summary"
-                >
-                  <Container className="flex items-center h-7 w-fit p-2 bg-ui-button-neutral-hover">
-                    {paymentInfoMap[selectedPaymentMethod]?.icon || (
-                      <CreditCard />
-                    )}
-                  </Container>
-                  <Text>Another step will appear</Text>
-                </div>
-              </div>
-            </div>
-          ) : paidByGiftcard ? (
-            <div className="flex flex-col w-1/3">
-              <Text className="txt-medium-plus text-ui-fg-base mb-1">
-                Payment method
-              </Text>
-              <Text
-                className="txt-medium text-ui-fg-subtle"
-                data-testid="payment-method-summary"
-              >
-                Gift card
-              </Text>
-            </div>
-          ) : null}
-        </div>
+        <div className={isOpen ? "hidden" : "block"}>{paymentSummary()}</div>
       </div>
       <Divider className="mt-8" />
     </div>

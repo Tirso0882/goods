@@ -8,6 +8,13 @@ import AccountInfo from "../account-info"
 import { HttpTypes } from "@medusajs/types"
 // import { updateCustomer } from "@lib/data/customer"
 
+type ProfileFormState = { success: boolean; error: string | null }
+
+const initialProfileFormState: ProfileFormState = {
+  success: false,
+  error: null,
+}
+
 type MyInformationProps = {
   customer: HttpTypes.StoreCustomer
 }
@@ -19,7 +26,7 @@ const ProfileEmail: React.FC<MyInformationProps> = ({ customer }) => {
   const updateCustomerEmail = (
     _currentState: Record<string, unknown>,
     _formData: FormData
-  ) => {
+  ): ProfileFormState => {
     try {
       // email: formData.get("email") as string
       return { success: true, error: null }
@@ -28,10 +35,10 @@ const ProfileEmail: React.FC<MyInformationProps> = ({ customer }) => {
     }
   }
 
-  const [state, formAction] = useActionState(updateCustomerEmail, {
-    error: null as string | null,
-    success: false,
-  })
+  const [state, formAction] = useActionState(
+    updateCustomerEmail,
+    initialProfileFormState
+  )
 
   const clearState = () => {
     setSuccessState(false)

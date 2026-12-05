@@ -5,16 +5,13 @@ export type OptionValueIds = string[]
 export const parseOptionValueIds = (
   searchParams: URLSearchParams | Record<string, string | string[] | undefined>
 ): OptionValueIds => {
-  if (typeof (searchParams as URLSearchParams).getAll === "function") {
-    const values = (searchParams as URLSearchParams).getAll(
-      OPTION_VALUE_QUERY_KEY
-    )
+  // Next's ReadonlyURLSearchParams, from useSearchParams, is one too.
+  if (searchParams instanceof URLSearchParams) {
+    const values = searchParams.getAll(OPTION_VALUE_QUERY_KEY)
     return Array.from(new Set(values.filter(Boolean)))
   }
 
-  const paramValue = (
-    searchParams as Record<string, string | string[] | undefined>
-  )[OPTION_VALUE_QUERY_KEY]
+  const paramValue = searchParams[OPTION_VALUE_QUERY_KEY]
 
   if (Array.isArray(paramValue)) {
     return Array.from(new Set(paramValue.filter(Boolean)))

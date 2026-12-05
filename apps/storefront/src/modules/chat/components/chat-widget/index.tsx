@@ -17,6 +17,8 @@ import {
 } from "@lib/chat/turn"
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { readHistoryBody, readReplyBody } from "./chat-body"
+
 // The support chat: a floating button on every page but checkout. The
 // conversation lives in the agent's database; this keeps only what is on
 // screen, and sends the server just the new message (ADR 0020).
@@ -28,15 +30,6 @@ import { useCallback, useEffect, useRef, useState } from "react"
 // An error on screen. `retry` is the unanswered message a retry sends again;
 // `retryHandoff` says a retry asks for a person again.
 type ChatError = ShownTurnError & { retry?: string; retryHandoff?: true }
-
-// What the chat route answers with a reply, from a turn or a handoff.
-type ReplyBody = {
-  reply?: ShownMessage
-  status?: string
-  error?: string
-  correlation_id?: string
-  turnstile_site_key?: string
-}
 
 // Cloudflare Turnstile, rendered by its own script. The chat route checks the
 // token once per support case, on its first message.
@@ -140,11 +133,8 @@ function useSupportChat(enabled: boolean) {
     fetch("/api/chat", { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error(String(response.status))
-        const body = (await response.json()) as {
-          messages: ShownMessage[]
-          status?: string
-          turnstile_site_key?: string
-        }
+        const body = readHistoryBody(await response.json())
+        if (!body) throw new Error("The chat history is malformed")
         setMessages(body.messages)
         setHandedOff(body.status === "handed_off")
         setCheckSiteKey(body.turnstile_site_key || null)
@@ -183,7 +173,7 @@ function useSupportChat(enabled: boolean) {
             ...(token ? { turnstile_token: token } : {}),
           }),
         })
-        const body = (await response.json().catch(() => ({}))) as ReplyBody
+        const body = readReplyBody(await response.json().catch(() => ({})))
         const reply = body.reply
         if (!response.ok || !reply) {
           const shown = describeTurnError(body.error, body.correlation_id)
@@ -234,7 +224,7 @@ function useSupportChat(enabled: boolean) {
     setIsRunning(true)
     try {
       const response = await fetch("/api/chat/handoff", { method: "POST" })
-      const body = (await response.json().catch(() => ({}))) as ReplyBody
+      const body = readReplyBody(await response.json().catch(() => ({})))
       const reply = body.reply
       if (!response.ok || !reply) {
         const shown = describeHandoffError(body.error, body.correlation_id)

@@ -4,7 +4,7 @@ import Checkbox from "@modules/common/components/checkbox"
 import Input from "@modules/common/components/input"
 import { mapKeys } from "lodash"
 import React, { useEffect, useMemo, useState } from "react"
-import AddressSelect from "../address-select"
+import AddressSelect, { type AddressFields } from "../address-select"
 import CountrySelect from "../country-select"
 
 const ShippingAddress = ({
@@ -45,10 +45,7 @@ const ShippingAddress = ({
     [customer?.addresses, countriesInRegion]
   )
 
-  const setFormAddress = (
-    address?: HttpTypes.StoreCartAddress,
-    email?: string
-  ) => {
+  const setFormAddress = (address?: AddressFields, email?: string) => {
     if (address) {
       setFormData((prevState: Record<string, string>) => ({
         ...prevState,
@@ -103,11 +100,9 @@ const ShippingAddress = ({
           </p>
           <AddressSelect
             addresses={customer.addresses}
-            addressInput={
-              mapKeys(formData, (_, key) =>
-                key.replace("shipping_address.", "")
-              ) as unknown as HttpTypes.StoreCartAddress
-            }
+            addressInput={mapKeys(formData, (_, key) =>
+              key.replace("shipping_address.", "")
+            )}
             onSelect={setFormAddress}
           />
         </Container>

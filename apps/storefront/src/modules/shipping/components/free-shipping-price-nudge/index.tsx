@@ -13,14 +13,13 @@ import { Button, clx } from "@modules/common/components/ui"
 import { useState } from "react"
 import { StoreFreeShippingPrice } from "types/global"
 
+const itemTotalRuleOf = (price: HttpTypes.StorePrice) =>
+  (price.price_rules || []).find((pr) => pr.attribute === "item_total")
+
 const computeTarget = (
   cart: HttpTypes.StoreCart,
-  price: HttpTypes.StorePrice
+  priceRule: HttpTypes.StorePriceRule
 ) => {
-  const priceRule = (price.price_rules || []).find(
-    (pr) => pr.attribute === "item_total"
-  )!
-
   const currentAmount = cart.item_total
   const targetAmount = parseFloat(priceRule.value)
 
@@ -97,20 +96,18 @@ export default function ShippingPriceNudge({
       // Get all prices that are:
       // 1. Currency code is same as the cart's
       // 2. Have a rule that is set on item_total
-      const validCurrencyPrices = shippingOption.prices.filter(
-        (price) =>
-          price.currency_code === cart.currency_code &&
-          (price.price_rules || []).some(
-            (priceRule) => priceRule.attribute === "item_total"
-          )
-      )
-
-      return validCurrencyPrices.map((price) => {
-        return {
-          ...price,
-          shipping_option_id: shippingOption.id,
-          ...computeTarget(cart, price),
+      return shippingOption.prices.flatMap((price) => {
+        const itemTotalRule = itemTotalRuleOf(price)
+        if (price.currency_code !== cart.currency_code || !itemTotalRule) {
+          return []
         }
+        return [
+          {
+            ...price,
+            shipping_option_id: shippingOption.id,
+            ...computeTarget(cart, itemTotalRule),
+          },
+        ]
       })
     })
     .flat(1)

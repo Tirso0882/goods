@@ -35,3 +35,23 @@ export const getStoreConfig = (): StoreConfig => ({
     null,
   stripeAccount: process.env.NEXT_PUBLIC_MEDUSA_PAYMENTS_ACCOUNT_ID || null,
 })
+
+const textOrNull = (value: unknown) =>
+  typeof value === "string" ? value : null
+
+/** /api/store-config's body as the store config, or null if it isn't one. */
+export function readStoreConfig(body: unknown): StoreConfig | null {
+  if (!body || typeof body !== "object") return null
+  const backendUrl = "backendUrl" in body ? body.backendUrl : undefined
+  if (typeof backendUrl !== "string") return null
+  return {
+    backendUrl,
+    publishableKey: textOrNull(
+      "publishableKey" in body ? body.publishableKey : undefined
+    ),
+    stripeKey: textOrNull("stripeKey" in body ? body.stripeKey : undefined),
+    stripeAccount: textOrNull(
+      "stripeAccount" in body ? body.stripeAccount : undefined
+    ),
+  }
+}

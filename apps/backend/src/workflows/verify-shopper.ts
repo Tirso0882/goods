@@ -63,6 +63,7 @@ export const verifyShopperWorkflow = createWorkflow(
           transform({ input, evaluation }, ({ input, evaluation }) => ({
             token_hash: input.token_hash,
             case_id: input.case_id,
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- when() only runs this for a granted evaluation, which always names its order, and a transform can't throw to check it (@medusajs/no-throw-in-transform)
             order_id: evaluation.order_id!,
             order_number: input.order_number,
           }))

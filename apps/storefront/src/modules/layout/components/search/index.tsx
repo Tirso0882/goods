@@ -2,7 +2,6 @@
 
 import { MagnifyingGlass } from "@medusajs/icons"
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { SearchClient } from "instantsearch.js"
 import {
   Configure,
   InstantSearch,
@@ -45,6 +44,58 @@ const SearchPanel = ({ onNavigate }: { onNavigate: () => void }) => {
   const isPending = inputValue.trim() !== query.trim()
   const hasResults = Boolean(query.trim()) && items.length > 0
 
+  // What the panel shows under the search box, from the state of the search.
+  const searchResults = () => {
+    if (!hasInput) {
+      return (
+        <Text
+          className="px-4 py-6 text-center text-ui-fg-muted"
+          data-testid="search-empty"
+        >
+          Start typing to search for products.
+        </Text>
+      )
+    }
+    if (status === "error") {
+      return (
+        <Text
+          className="px-4 py-6 text-center text-ui-fg-error"
+          data-testid="search-error"
+        >
+          Couldn&apos;t search products
+          {error?.message ? `: ${error.message}` : "."}
+        </Text>
+      )
+    }
+    if (!isSettled || (!hasResults && (isPending || !query.trim()))) {
+      return (
+        <Text
+          className="px-4 py-6 text-center text-ui-fg-muted"
+          data-testid="search-loading"
+        >
+          Searching&hellip;
+        </Text>
+      )
+    }
+    if (hasResults) {
+      return (
+        <ul className="py-2" data-testid="search-results">
+          {items.map((hit) => (
+            <SearchHit key={hit.objectID} hit={hit} onNavigate={onNavigate} />
+          ))}
+        </ul>
+      )
+    }
+    return (
+      <Text
+        className="px-4 py-6 text-center text-ui-fg-subtle"
+        data-testid="search-no-results"
+      >
+        No products found for &quot;{query}&quot;
+      </Text>
+    )
+  }
+
   return (
     <>
       <div className="flex items-center gap-x-3 border-b border-ui-border-base px-4">
@@ -64,51 +115,7 @@ const SearchPanel = ({ onNavigate }: { onNavigate: () => void }) => {
         />
       </div>
 
-      <div className="flex-1 overflow-y-auto">
-        {!hasInput ? (
-          <Text
-            className="px-4 py-6 text-center text-ui-fg-muted"
-            data-testid="search-empty"
-          >
-            Start typing to search for products.
-          </Text>
-        ) : status === "error" ? (
-          <Text
-            className="px-4 py-6 text-center text-ui-fg-error"
-            data-testid="search-error"
-          >
-            Couldn&apos;t search products
-            {error?.message ? `: ${error.message}` : "."}
-          </Text>
-        ) : !isSettled ? (
-          <Text
-            className="px-4 py-6 text-center text-ui-fg-muted"
-            data-testid="search-loading"
-          >
-            Searching&hellip;
-          </Text>
-        ) : hasResults ? (
-          <ul className="py-2" data-testid="search-results">
-            {items.map((hit) => (
-              <SearchHit key={hit.objectID} hit={hit} onNavigate={onNavigate} />
-            ))}
-          </ul>
-        ) : isPending || !query.trim() ? (
-          <Text
-            className="px-4 py-6 text-center text-ui-fg-muted"
-            data-testid="search-loading"
-          >
-            Searching&hellip;
-          </Text>
-        ) : (
-          <Text
-            className="px-4 py-6 text-center text-ui-fg-subtle"
-            data-testid="search-no-results"
-          >
-            No products found for &quot;{query}&quot;
-          </Text>
-        )}
-      </div>
+      <div className="flex-1 overflow-y-auto">{searchResults()}</div>
     </>
   )
 }
@@ -131,7 +138,7 @@ const Search = () => {
       <SearchDrawer isOpen={isOpen} close={close}>
         <InstantSearch
           indexName={PRODUCT_INDEX_NAME}
-          searchClient={searchClient as unknown as SearchClient}
+          searchClient={searchClient}
           future={{ preserveSharedStateOnUnmount: true }}
         >
           <Configure hitsPerPage={HITS_PER_PAGE} />

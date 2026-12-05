@@ -38,7 +38,7 @@ export default function ProductActions({
 
   const [options, setOptions] = useState<Record<string, string | undefined>>({})
   const [isAdding, setIsAdding] = useState(false)
-  const countryCode = useParams().countryCode as string
+  const { countryCode } = useParams<{ countryCode: string }>()
 
   // If there is only 1 variant, preselect the options
   useEffect(() => {
@@ -135,6 +135,12 @@ export default function ProductActions({
     setIsAdding(false)
   }
 
+  const addToCartLabel = () => {
+    if (!selectedVariant) return "Select variant"
+    if (!inStock || !isValidVariant) return "Out of stock"
+    return "Add to cart"
+  }
+
   return (
     <>
       <div className="flex flex-col gap-y-2" ref={actionsRef}>
@@ -176,11 +182,7 @@ export default function ProductActions({
           isLoading={isAdding}
           data-testid="add-product-button"
         >
-          {!selectedVariant
-            ? "Select variant"
-            : !inStock || !isValidVariant
-              ? "Out of stock"
-              : "Add to cart"}
+          {addToCartLabel()}
         </Button>
         <MobileActions
           product={product}

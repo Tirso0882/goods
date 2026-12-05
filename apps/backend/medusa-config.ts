@@ -4,19 +4,24 @@ loadEnv(process.env.NODE_ENV || 'development', process.cwd())
 
 const WORKER_MODES = ['shared', 'worker', 'server'] as const
 
+type WorkerMode = (typeof WORKER_MODES)[number]
+
+const isWorkerMode = (mode: string): mode is WorkerMode =>
+  WORKER_MODES.some((workerMode) => workerMode === mode)
+
 // Unset means "shared": one process serves HTTP and runs jobs, as in `pnpm dev`.
 const workerMode = (() => {
   const mode = process.env.MEDUSA_WORKER_MODE
   if (!mode) {
     return undefined
   }
-  if (!(WORKER_MODES as readonly string[]).includes(mode)) {
+  if (!isWorkerMode(mode)) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
       `MEDUSA_WORKER_MODE must be one of ${WORKER_MODES.join(', ')}, or unset for shared. Got "${mode}".`
     )
   }
-  return mode as (typeof WORKER_MODES)[number]
+  return mode
 })()
 
 const isLocalHttpUrl = (url: string | undefined) => {
@@ -43,9 +48,10 @@ module.exports = defineConfig({
     redisUrl: process.env.REDIS_URL,
     workerMode,
     http: {
-      storeCors: process.env.STORE_CORS!,
-      adminCors: process.env.ADMIN_CORS!,
-      authCors: process.env.AUTH_CORS!,
+      // Unset is no origins, as Medusa itself reads a missing value.
+      storeCors: process.env.STORE_CORS ?? '',
+      adminCors: process.env.ADMIN_CORS ?? '',
+      authCors: process.env.AUTH_CORS ?? '',
       jwtSecret: process.env.JWT_SECRET,
       cookieSecret: process.env.COOKIE_SECRET,
     },

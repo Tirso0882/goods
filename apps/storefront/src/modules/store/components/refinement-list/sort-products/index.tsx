@@ -31,7 +31,7 @@ const SortProducts = ({
   setQueryParams,
 }: SortProductsProps) => {
   const handleChange = (value: string) => {
-    setQueryParams("sortBy", value as SortOptions)
+    setQueryParams("sortBy", value)
   }
 
   return (

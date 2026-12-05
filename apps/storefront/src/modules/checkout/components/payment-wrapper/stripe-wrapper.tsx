@@ -20,10 +20,6 @@ const StripeWrapper: React.FC<StripeWrapperProps> = ({
   stripePromise,
   children,
 }) => {
-  const options: StripeElementsOptions = {
-    clientSecret: paymentSession!.data?.client_secret as string | undefined,
-  }
-
   if (!stripeKey) {
     throw new Error(
       "Stripe key is missing. Set PUBLIC_STRIPE_KEY on the storefront server."
@@ -36,11 +32,14 @@ const StripeWrapper: React.FC<StripeWrapperProps> = ({
     )
   }
 
-  if (!paymentSession?.data?.client_secret) {
+  const clientSecret = paymentSession?.data?.client_secret
+  if (typeof clientSecret !== "string" || !clientSecret) {
     throw new Error(
       "Stripe client secret is missing. Cannot initialize Stripe."
     )
   }
+
+  const options: StripeElementsOptions = { clientSecret }
 
   return (
     <StripeContext.Provider value={true}>
