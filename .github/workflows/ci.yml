@@ -34,6 +34,24 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm format:check
 
+  # Every commit of the pull request against commitlint.config.mjs: each one
+  # reaches the changelog. Skipped on main, which only takes pull requests.
+  commits:
+    name: commits
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the commits between base and head
+      - uses: ./.github/actions/setup
+      - run: pnpm exec commitlint --from "$BASE" --to "$HEAD" --verbose
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+
   lint:
     name: lint
     runs-on: ubuntu-24.04

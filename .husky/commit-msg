@@ -1,0 +1,2 @@
+# Checks the message against commitlint.config.mjs, as CI's `commits` job does.
+pnpm exec commitlint --edit "$1"
