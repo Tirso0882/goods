@@ -16,7 +16,7 @@ A version (`v0.1.0`), its changelog, and one commit SHA. Every push to `main` ru
 
 The server goes first so the schema is migrated before the worker and storefront run new code against it. If the server's deployment doesn't reach `SUCCESS` (a failed migration, a failed health check, a crash), the script stops: the server keeps serving its old deployment, as Railway only switches traffic after the new one is healthy, and the worker and storefront are never touched.
 
-The whole shop has one version: server, worker and storefront are released together, so they never need versions of their own. It starts at `0.1.0`. Below `1.0.0`, a feature bumps the minor version (`0.1.0` → `0.2.0`), a fix or performance change the patch (`0.2.0` → `0.2.1`), and a breaking change also only the minor.
+The whole shop has one version: server, worker and storefront are released together, so they never need versions of their own. It starts at `0.1.0`. Below `1.0.0`, a feature bumps the minor version (`0.1.0` → `0.2.0`), a fix the patch (`0.2.0` → `0.2.1`), and a breaking change also only the minor.
 
 ## Releases
 
@@ -49,14 +49,13 @@ Nothing has to be released at once. Merges pile up in the Release PR until you m
 
 ### Commits that reach the changelog
 
-release-please reads the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) that reach `main` since the last release. Merge pull requests with **Rebase and merge**: each commit of the branch reaches `main` once, so a branch split into `fix`, `docs` and `chore` commits keeps its categories in the changelog. A merge commit repeats the PR title in its body, and release-please reads that line as a second commit, so every `feat` or `fix` was listed twice (`v0.1.1`, `v0.2.0`). Merge commits are turned off in the repository settings for that reason. A squash merge also lists a change once, but only under the PR title, and loses the split.
+release-please reads the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) that reach `main` since the last release. Merge pull requests with **Rebase and merge**: each commit of the branch reaches `main` once, so a branch split into `fix`, `docs` and `chore` commits keeps its categories in the changelog. A merge commit repeats the PR title in its body, and release-please reads that line as a second commit, so every `feat` or `fix` was listed twice (`v0.1.1`, `v0.2.0`). Merge commits are turned off in the repository settings for that reason. Squash merges are off too: a squash lists a change only under the PR title, loses the split, and skips the `commits` check, which lints the branch's commits and not the title.
 
 | Type | Changelog section | Version bump below 1.0 |
 | --- | --- | --- |
 | `feat` | Features | minor |
 | `fix` | Bug Fixes | patch |
-| `perf` | Performance | patch |
-| `docs`, `ci`, `chore`, `test`, `refactor`, `build`, `style`, `revert` | not listed | none |
+| `docs`, `ci`, `chore`, `test`, `refactor`, `revert` | not listed | none |
 | any type with `!` (`feat!:`) or a `BREAKING CHANGE:` footer | its type's section, flagged breaking | minor |
 
 The notes are for developers. Write the subject as what changed for someone using the shop or the code: `feat(storefront): pay with BLIK`, `fix(storefront): keep the cart after sign-in`. `commitlint.config.mjs` holds the allowed types and scopes. A commit that isn't a Conventional Commit, such as `Merge pull request #64 …`, is skipped. Only hidden types since the last release means no new version: the Release PR stays as it is, or isn't opened.
