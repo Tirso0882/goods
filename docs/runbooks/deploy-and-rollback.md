@@ -59,7 +59,7 @@ release-please reads the [Conventional Commits](https://www.conventionalcommits.
 | `docs`, `ci`, `chore`, `test`, `refactor`, `build`, `style`, `revert` | not listed | none |
 | any type with `!` (`feat!:`) or a `BREAKING CHANGE:` footer | its type's section, flagged breaking | minor |
 
-The notes are for developers. Write the subject as what changed for someone using the shop or the code: `feat(checkout): pay with BLIK`, `fix(storefront): keep the cart after sign-in`. A commit that isn't a Conventional Commit, such as `Merge pull request #64 …`, is skipped. Only hidden types since the last release means no new version: the Release PR stays as it is, or isn't opened.
+The notes are for developers. Write the subject as what changed for someone using the shop or the code: `feat(storefront): pay with BLIK`, `fix(storefront): keep the cart after sign-in`. `commitlint.config.mjs` holds the allowed types and scopes. A commit that isn't a Conventional Commit, such as `Merge pull request #64 …`, is skipped. Only hidden types since the last release means no new version: the Release PR stays as it is, or isn't opened.
 
 To release a different version than the commits give, add `Release-As: 1.0.0` as a footer in a commit's message.
 

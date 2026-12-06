@@ -42,6 +42,8 @@
     }
   },
   "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@medusajs/eslint-plugin": "2.23.1",
     "eslint": "^9.39.4",
     "husky": "^9.1.7",
