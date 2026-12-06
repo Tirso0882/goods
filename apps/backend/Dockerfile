@@ -30,6 +30,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --offline --frozen-lockfile --store-dir /pnpm/store \
       --filter goods --filter "@dtc/backend..."
+COPY eslint.config.ts ./
 COPY apps/backend apps/backend
 # The Admin build (Vite) needs more heap than Node's default on small builders.
 # DISABLE_MEDUSA_ADMIN stays unset here so the Admin is built into the image.

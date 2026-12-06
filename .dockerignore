@@ -7,6 +7,8 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !.npmrc
+# The shared lint config the backend's eslint.config.ts imports.
+!eslint.config.ts
 !apps/backend
 !apps/storefront
 !apps/backup
