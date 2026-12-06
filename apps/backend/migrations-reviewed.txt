@@ -2,6 +2,7 @@
 # Kept by scripts/check-migrations.mjs; see docs/runbooks/deploy-and-rollback.md.
 # One "<package> <migration>" per line. Add with --accept, never by hand.
 @medusajs/api-key Migration20241205122700
+@medusajs/audit Migration20261112153024
 @medusajs/auth Migration20240205025928
 @medusajs/auth Migration20240529080336
 @medusajs/auth Migration20260616075929
@@ -45,6 +46,9 @@
 @medusajs/promotion Migration20240227120221
 @medusajs/promotion Migration20240617102917
 @medusajs/promotion Migration20241211061114
+@medusajs/promotion Migration20261023080209
+@medusajs/rbac Migration20261029190116
+@medusajs/rbac Migration20261030132556
 @medusajs/search Migration20260903085616
 @medusajs/settings Migration20260127081758
 @medusajs/store Migration20240621145944
