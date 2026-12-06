@@ -15,15 +15,38 @@ DANGEROUS_PATTERNS=(
   '\bcheckout\b.*\s(--\s+)?\.(\s|$)'
   # restore . rewrites the worktree unless it only unstages (--staged/-S)
   '\brestore\b(?!.*\s(--staged|-[a-zA-Z]*S[a-zA-Z]*)(\s|$)).*\s(--\s+)?\.(\s|$)'
+  # …and with --worktree/-W it rewrites the worktree even alongside --staged
   '\brestore\b(?=.*\s(--worktree|-[a-zA-Z]*W[a-zA-Z]*)(\s|$)).*\s(--\s+)?\.(\s|$)'
   '\bcommit\b.*\s(--no-verify|-[a-zA-Z]*n[a-zA-Z]*)(\s|$)' # skips the pre-commit verify
 )
 
-# Drop heredoc bodies (<<TAG, <<'TAG', <<-TAG up to the closing TAG), keeping
-# the line that opens them. Then blank out quoted strings (commit messages, PR
-# bodies), split on newlines and shell separators and keep the segments that
-# run git.
-NO_HEREDOCS=$(perl -0pe 's/((?<!<)<<(?!<)-?[ \t]*(['\''"]?)(\w+)\2[^\n]*)\n.*?\n[ \t]*\3[ \t]*(?=\n|\z)/$1/gs' <<<"$COMMAND")
+# Drop heredoc bodies (<<TAG, <<'TAG', <<-TAG up to the closing TAG): they are
+# text, like issue bodies. Keep the line that opens them, and keep the body when
+# a shell reads it (bash <<EOF), since then it runs. Quoted strings (blanked
+# here, with any heredoc inside), comments and $((…)) are matched first, so a
+# << inside them doesn't open a heredoc.
+STRIP_HEREDOCS=$(
+  cat <<'PERL'
+my $heredoc = qr/(?<!<)<<(?!<)-?[ \t]*(["']?)(\w+)\g{-2}[^\n]*\n.*?\n[ \t]*\g{-1}[ \t]*(?=\n|\z)/s;
+my $shell = qr/(?:^|[\s;&|(])(?:(?:ba|da|z|k)?sh|ssh|eval|source|\.)(?:\s|$)/;
+s{
+  (?<quoted> "(?:\\.|$heredoc|[^"\\])*" | '[^']*' )
+  | (?<keep> (?<![^\s;&|(])\#[^\n]* | \$\(\([^\n]*?\)\) )
+  | (?<head>(?<!<)<<(?!<)-?[ \t]*(["']?)(\w+)\g{-2}[^\n]*)\n.*?\n[ \t]*\g{-1}[ \t]*(?=\n|\z)
+}{
+  my ($quoted, $keep, $head, $all) = ($+{quoted}, $+{keep}, $+{head}, $&);
+  my ($line) = substr($_, 0, $-[0]) =~ /([^\n]*)\z/;
+  defined $quoted ? '""'
+  : defined $keep ? $keep
+  : "$line$head" =~ $shell ? $all
+  : $head
+}gsxe;
+PERL
+)
+NO_HEREDOCS=$(perl -0pe "$STRIP_HEREDOCS" <<<"$COMMAND")
+
+# Blank out quoted strings (commit messages, PR bodies), then split on newlines
+# and shell separators and keep the segments that run git.
 UNQUOTED=$(perl -0pe 's/"(?:\\.|[^"\\])*"|'\''[^'\'']*'\''/""/gs' <<<"$NO_HEREDOCS")
 SEGMENTS=$(sed -E 's/(&&|\|\||[;|&(){}`]|\$\()/\n/g' <<<"$UNQUOTED" |
   grep -P '^\s*(sudo\s+|command\s+|env\s+(\S+=\S*\s+)*)?git\s')
