@@ -86,7 +86,6 @@ ruff (`E, W, F, I, B, UP, SIM, RUF, S, PT, TID, ERA, TD003, PGH, D100, D104`) an
 
 ## Commits and pull requests
 
-- Conventional Commits: `type(scope): subject (#issue)`. The types are `feat`, `fix`, `test`, `refactor`, `docs`, `ci`, `chore`, and the scope is the area (`backend`, `storefront`, `agent`, `agent-core`, `evals`, `contracts`, `compose`, `seed`, `scripts`, `factory`, or the docs folder).
-- The subject is plain words in lowercase, with no full stop, and says what changes for the reader.
+- `commitlint.config.mjs` holds the commit message rules; the commit-msg hook and CI's `commits` job check them.
 - One logical change per commit, split by type: behaviour, its standalone tests, and docs in separate commits.
 - The PR body has Summary, Evidence and Merge Danger sections, from the `pr` skill or the factory's built-in template. It lists every acceptance criterion that wasn't verified, and closes its issue.
