@@ -86,6 +86,18 @@ expect 0 $'git commit -m "$(cat <<\'EOF\'\nfix: stop git reset --hard\nEOF\n)"'
 expect 2 $'cat > /tmp/x <<\'EOF\'\ntext\nEOF\ngit reset --hard'
 expect 2 $'cat <<EOF | git push --force\nx\nEOF'
 expect 2 'git push --force <<<"$x"'
+expect 0 $'git commit -m "$(cat <<\'EOF\'\nfix: say "git reset --hard" isn\'t allowed\nEOF\n)"'
+
+# A heredoc a shell reads runs, so its text is checked
+expect 2 $'bash <<EOF\ngit reset --hard\nEOF'
+expect 2 $'sh -s <<\'EOF\'\ngit push -f\nEOF'
+expect 2 $'ssh host <<EOF\ngit clean -fdx\nEOF'
+expect 0 $'cat > run.sh <<EOF\ngit reset --hard\nEOF'
+
+# A << that doesn't open a heredoc hides nothing
+expect 2 $'echo "<<EOF"\ngit reset --hard\nEOF'
+expect 2 $'# <<EOF\ngit reset --hard\nEOF'
+expect 2 $'x=$((1 << 2))\ngit reset --hard\nfoo\n2'
 
 echo "$((total - failed)) of $total pass"
 [ "$failed" -eq 0 ]
