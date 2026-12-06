@@ -47,6 +47,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # the commits between base and head
       - uses: ./.github/actions/setup
+      - run: node --test scripts/tests/commit-rules.test.mjs
       - run: pnpm exec commitlint --from "$BASE" --to "$HEAD" --verbose
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

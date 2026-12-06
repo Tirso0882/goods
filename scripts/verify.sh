@@ -28,6 +28,7 @@ redis_host_port() {
 step pnpm -s format:check
 step pnpm -s lint
 step pnpm -s check:migrations
+step node --test scripts/tests/commit-rules.test.mjs
 step pnpm -s typecheck
 
 # shellcheck disable=SC2046
