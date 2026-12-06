@@ -12,7 +12,7 @@ Laptop operating system: BLOCKED (record on the MSI; planned: Windows 11 with WS
 Docker runtime: BLOCKED (planned: Docker Desktop with the WSL 2 backend)
 GPU confirmed by nvidia-smi: BLOCKED (record model, driver, CUDA version and VRAM on the MSI)
 Node version: 24 LTS (major pinned in .nvmrc; images run v24.22.2), switched automatically by fnm 1.39.0
-Package manager and version: pnpm 10.33.2, pinned by packageManager in the root package.json and enabled with corepack (Medusa 2.21.2 monorepo from create-medusa-app)
+Package manager and version: pnpm 10.33.2, pinned by packageManager in the root package.json and enabled with corepack (a Medusa monorepo from create-medusa-app)
 Python version: 3.12 (3.12.13 via uv), pinned in .python-version
 Hosted model provider: Amazon Bedrock, eu-central-1, through LiteLLM (AWS account opened on 14 November 2026)
 Primary model: Claude Sonnet 5.5 if the AWS account is granted it, otherwise Claude Sonnet 5 (EU cross-region inference profile); no sampling parameters, effort level medium (see docs/design.md, Budgets)
@@ -31,21 +31,6 @@ Auto-merge: Allowed, used only by .github/workflows/dependabot-auto-merge.yml fo
 Secret scanning: Enabled, with push protection
 ```
 
-## Generated stack versions
+## Stack versions
 
-Recorded on 9 October 2026 from the scaffold in #4. Package versions are the installed ones, read from `node_modules`.
-
-| Part | Version |
-| --- | --- |
-| Node | v24.21.0 |
-| pnpm | 10.33.2 |
-| PostgreSQL (Docker image `pgvector/pgvector:pg17`) | 17.11, pgvector 0.8.7 |
-| Redis (Docker image `redis:8-alpine`) | 8.10.2 |
-| Medusa (`@medusajs/medusa`, backend) | 2.21.2 |
-| Medusa JS SDK (`@medusajs/js-sdk`, storefront) | 2.21.2 |
-| Next.js (storefront) | 15.5.24 |
-| React (storefront) | 19.0.5 |
-| React (backend admin) | 18.3.1 |
-| TypeScript (both apps) | 5.9.3 |
-
-Lockfiles: `pnpm-lock.yaml` at the root is the only package lockfile. pnpm workspaces keep one lockfile for the whole repo, so the apps have none of their own. It is committed.
+`package.json` and `pnpm-lock.yaml` record the installed versions; the Compose files record the image tags. `pnpm-lock.yaml` at the root is the only package lockfile. pnpm workspaces keep one lockfile for the whole repo, so the apps have none of their own. It is committed.
