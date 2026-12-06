@@ -20,8 +20,9 @@
 //   standards the coding standards file the reviewer holds branches to
 //   instructions  guidance appended to one workflow's prompt
 //
-// What agents need to know about goods itself (test folders, commit scopes,
-// build triggers) is in AGENTS.md, which every agent reads in its worktree.
+// What agents need to know about goods itself (test folders, build triggers)
+// is in AGENTS.md, which every agent reads in its worktree. The commit rules
+// are in commitlint.config.mjs.
 //
 // The factory's security checks (private home, no repo .env, no leaked host
 // secret) always run after these, whatever this file says.
