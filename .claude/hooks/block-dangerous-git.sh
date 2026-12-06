@@ -12,13 +12,19 @@ DANGEROUS_PATTERNS=(
   '\breset\b.*--hard'
   '\bclean\b.*\s-[a-zA-Z]*f'
   '\bbranch\b.*\s(-[a-zA-Z]*D|--delete\s+--force|--force\s+--delete)'
-  '\b(checkout|restore)\b.*\s(--\s+)?\.(\s|$)'
+  '\bcheckout\b.*\s(--\s+)?\.(\s|$)'
+  # restore . rewrites the worktree unless it only unstages (--staged/-S)
+  '\brestore\b(?!.*\s(--staged|-[a-zA-Z]*S[a-zA-Z]*)(\s|$)).*\s(--\s+)?\.(\s|$)'
+  '\brestore\b(?=.*\s(--worktree|-[a-zA-Z]*W[a-zA-Z]*)(\s|$)).*\s(--\s+)?\.(\s|$)'
   '\bcommit\b.*\s(--no-verify|-[a-zA-Z]*n[a-zA-Z]*)(\s|$)' # skips the pre-commit verify
 )
 
-# Blank out quoted strings (commit messages, PR bodies), then split on newlines
-# and shell separators and keep the segments that run git.
-UNQUOTED=$(perl -0pe 's/"(?:\\.|[^"\\])*"|'\''[^'\'']*'\''/""/gs' <<<"$COMMAND")
+# Drop heredoc bodies (<<TAG, <<'TAG', <<-TAG up to the closing TAG), keeping
+# the line that opens them. Then blank out quoted strings (commit messages, PR
+# bodies), split on newlines and shell separators and keep the segments that
+# run git.
+NO_HEREDOCS=$(perl -0pe 's/((?<!<)<<(?!<)-?[ \t]*(['\''"]?)(\w+)\2[^\n]*)\n.*?\n[ \t]*\3[ \t]*(?=\n|\z)/$1/gs' <<<"$COMMAND")
+UNQUOTED=$(perl -0pe 's/"(?:\\.|[^"\\])*"|'\''[^'\'']*'\''/""/gs' <<<"$NO_HEREDOCS")
 SEGMENTS=$(sed -E 's/(&&|\|\||[;|&(){}`]|\$\()/\n/g' <<<"$UNQUOTED" |
   grep -P '^\s*(sudo\s+|command\s+|env\s+(\S+=\S*\s+)*)?git\s')
 
