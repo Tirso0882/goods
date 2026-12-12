@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.1](https://github.com/Tirso0882/goods/compare/v0.8.0...v0.8.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **backend:** build the admin image with medusa 2.23 ([#267](https://github.com/Tirso0882/goods/issues/267)) ([427e47a](https://github.com/Tirso0882/goods/commit/427e47a1942c7c3e3d29e3a59242fc554abd956f))
+* **backend:** build the admin with vite 8 like medusa 2.23 ([5dcdbc2](https://github.com/Tirso0882/goods/commit/5dcdbc2c3e63f4e4e3f969d0e61c924bf81bd692))
+
 ## [0.8.0](https://github.com/Tirso0882/goods/compare/v0.7.0...v0.8.0) (2026-11-29)
 
 
