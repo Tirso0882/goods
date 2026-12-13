@@ -12,7 +12,7 @@
 # Both FROM lines use the same node image. Dependabot bumps them together;
 # they are literal because it does not resolve ARGs in FROM.
 
-FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS base
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS base
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     MEDUSA_DISABLE_TELEMETRY=true
 RUN corepack enable && corepack prepare pnpm@10.33.2 --activate
@@ -47,7 +47,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
       --config.inject-workspace-packages=true \
       --store-dir /pnpm/store /prod/backend
 
-FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS runtime
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS runtime
 ENV NODE_ENV=production \
     MEDUSA_DISABLE_TELEMETRY=true \
     PORT=9000
