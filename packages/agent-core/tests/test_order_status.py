@@ -309,6 +309,8 @@ async def test_a_verification_the_store_never_answers_is_recorded_as_unavailable
     assert (attempt.outcome, attempt.grant) == ("unavailable", None)
     [execution] = await support.tool_executions(turn.case_id)
     assert (execution.status, execution.attempts) == ("failed", 4)
+    [usage] = await support.turn_usage(turn.case_id)
+    assert (usage.outcome, usage.errors) == ("ended", ["store_unavailable"])
 
 
 async def test_a_verification_the_store_refuses_is_recorded_and_hands_the_case_off(

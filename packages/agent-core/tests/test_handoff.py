@@ -4,6 +4,7 @@ The model is scripted and the port is a fake one, so these run the real loop,
 the real tool wrapper and the real records with no model and no store.
 """
 
+import asyncio
 import json
 from typing import Any
 from uuid import UUID, uuid4
@@ -209,15 +210,19 @@ async def test_the_button_on_a_case_already_handed_off_changes_nothing(database_
 
 
 async def test_the_button_is_refused_while_the_agent_is_answering(database_url: str) -> None:
-    support = agent(database_url, ScriptedChatModel(["Hi"]))
+    support = agent(database_url, ScriptedChatModel(["Hi", "Here you are."], delay_seconds=0.5))
     first = await support.open_case("Hi", correlation_id=uuid4())
-    async with await psycopg.AsyncConnection.connect(database_url) as conn:
-        await conn.execute(
-            "UPDATE support_cases SET status = 'agent_working' WHERE id = %s", (first.case_id,)
-        )
+    running = asyncio.create_task(
+        support.take_turn(first.case_id, "Order 1042", correlation_id=uuid4())
+    )
+    async with asyncio.timeout(5):
+        while (await support.case(first.case_id)).status != "agent_working":
+            await asyncio.sleep(0.01)
 
     with pytest.raises(CaseNotOpenError):
         await support.hand_off(first.case_id, correlation_id=uuid4())
+
+    assert (await running).status == "open"
 
 
 async def test_a_locked_verification_hands_off_as_verification_locked_at_p1(
