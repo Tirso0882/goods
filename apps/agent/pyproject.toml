@@ -10,7 +10,7 @@ dependencies = [
   "fastapi>=0.165.2",
   "httpx>=0.28.1",
   "langchain-openai>=1.0",
-  "psycopg[binary]>=3.2.12",
+  "psycopg[binary]>=3.3.10",
   "pydantic-settings>=2.11.0",
   "uvicorn>=0.38.0",
 ]
