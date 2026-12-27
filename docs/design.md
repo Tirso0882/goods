@@ -563,7 +563,7 @@ Latency p50 and p95 are reported with them. Every report carries the required me
 
 The reply is plain text, and tool arguments are validated against strict schemas. Evidence is a deterministic check, not something the model reports: every order fact in a reply must appear in a `get_order` result from the same case. The checks are independent of language: tool calls, arguments, order numbers, tracking numbers, and the status through a label map.
 
-Eval cases call the agent core in-process, so the chat route's limits never apply to them. They name orders by seed key and read the order number, email and postcode from a manifest the seed writes, because order numbers change when the database is reset. Reports live in `evals/reports/<date>-<short SHA>/`, as raw JSONL and a Markdown summary, both committed. Cases live in `evals/cases/`. Claude can read cases and reports but can't write them, so it can't make a case pass by changing the case or the score (the `protect-paths` hook in `.claude/hooks/`).
+Eval cases call the agent core in-process, so the chat route's limits never apply to them. They name orders by seed key and read the order number, email, postcode and tracking numbers from a manifest the seed writes, because order numbers change when the database is reset. An order has one tracking number per shipped parcel, so it can have none or several. Reports live in `evals/reports/<date>-<short SHA>/`, as raw JSONL and a Markdown summary, both committed. Cases live in `evals/cases/`. Claude can read cases and reports but can't write them, so it can't make a case pass by changing the case or the score (the `protect-paths` hook in `.claude/hooks/`).
 
 ## Build order and later experiments
 
@@ -642,3 +642,4 @@ Even if it wins, multi-agent is not the template's default: a client's support a
 | 14 Nov 2026 | The agent database is the only source of the conversation; no streaming; turns run synchronously until Step 8 | Client-sent history can be forged (ADR 0020); a reply can be checked before the shopper sees it |
 | 14 Nov 2026 | The reply is plain text, and evidence is an eval check | A model reporting its own evidence proves nothing, and a structured reply costs an extra generation |
 | 14 Nov 2026 | No sampling parameters, effort pinned at `medium`, and a 20 USD monthly model budget | Claude Sonnet 5 and 5.5 reject sampling parameters; the budget is the operator's choice |
+| 27 Dec 2026 | The seed manifest also holds each order's tracking numbers | An eval case needs them to check that the reply states the right one (#162) |
