@@ -1,11 +1,13 @@
 """The case endpoints: what the storefront server calls for each turn."""
 
+import asyncio
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from agent_core import AGENT_FAILURE_REPLY, HANDOFF_REPLY, ScriptedChatModel
+from agent_core import AGENT_FAILURE_REPLY, HANDOFF_REPLY, ScriptedChatModel, ScriptedModelError
 from agent_service.__main__ import handoffs
 from agent_service.app import create_app
 from agent_service.settings import Settings
@@ -178,3 +180,38 @@ async def test_the_handoffs_command_lists_handed_off_cases_with_reason_and_prior
         "no",
         handed_off["case_id"],
     )
+
+
+async def test_a_second_message_while_the_agent_answers_is_refused_as_still_answering(
+    database_url: str,
+) -> None:
+    settings = Settings(database_url=database_url, storefront_secret=SECRET)
+    model = ScriptedChatModel(["Scripted reply"], repeat=True, delay_seconds=0.5)
+    transport = httpx.ASGITransport(app=create_app(settings, model=model))
+    async with httpx.AsyncClient(transport=transport, base_url="http://agent") as http:
+        opened = await http.post("/cases", json={"message": "Hi"}, headers=turn_headers())
+        path = f"/cases/{opened.json()['case_id']}/messages"
+        running = asyncio.create_task(
+            http.post(path, json={"message": "Order 1042"}, headers=turn_headers())
+        )
+        async with asyncio.timeout(5):
+            while (await http.get(path, headers=turn_headers())).json()["status"] == "open":
+                await asyncio.sleep(0.01)
+
+        refused = await http.post(path, json={"message": "Hello?"}, headers=turn_headers())
+
+        assert (refused.status_code, refused.json()) == (409, {"detail": "still answering"})
+        assert (await running).status_code == 200
+        stored = (await http.get(path, headers=turn_headers())).json()["messages"]
+        assert "Hello?" not in [m["content"] for m in stored]
+
+
+def test_the_service_leaves_retrying_a_model_call_to_the_proxy(database_url: str) -> None:
+    settings = Settings(database_url=database_url, storefront_secret=SECRET)
+    model = ScriptedChatModel([ScriptedModelError("down"), "Never sent."], record=True)
+    http = TestClient(create_app(settings, model=model))
+
+    opened = http.post("/cases", json={"message": "Hi"}, headers=turn_headers())
+
+    assert opened.json()["status"] == "handed_off"
+    assert len(model.calls) == 1
