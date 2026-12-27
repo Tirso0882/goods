@@ -18,6 +18,7 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from agent_core import (
+    Budgets,
     FakeCommercePort,
     FakeOrder,
     LangfuseTracing,
@@ -265,7 +266,12 @@ async def test_a_failed_model_call_is_traced_without_its_error_message(
     database_url: str, tracing: LangfuseTracing, exporter: InMemorySpanExporter
 ) -> None:
     agent = SupportAgent(
-        database_url, FailingChatModel(replies=[]), FakeCommercePort(orders=[]), tracing=tracing
+        database_url,
+        FailingChatModel(replies=[]),
+        FakeCommercePort(orders=[]),
+        tracing=tracing,
+        # Each retry fails the same way, and sooner.
+        budgets=Budgets(model_retry_delay_seconds=0),
     )
 
     turn = await agent.open_case(MESSAGE, uuid4())

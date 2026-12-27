@@ -1,4 +1,4 @@
-"""The agent's audit record: verification attempts, grants and tool executions."""
+"""The agent's own records: verification attempts, grants, tool executions and turn usage."""
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -13,6 +13,11 @@ from psycopg.types.json import Jsonb
 # answered outside its contract, such as refusing the agent secret.
 VerificationOutcome = Literal["verified", "failed", "locked", "unavailable", "error"]
 ExecutionStatus = Literal["pending", "succeeded", "failed", "unknown", "denied"]
+# How a turn ended. `ended`: a fixed reply from the tool wrapper, with the case
+# still open. `abandoned`: cut short, such as by a cancelled request.
+TurnOutcome = Literal[
+    "answered", "ended", "handed_off", "budget_exceeded", "agent_failure", "abandoned"
+]
 
 
 @dataclass(frozen=True)
@@ -41,8 +46,34 @@ class ToolExecution:
     attempts: int
 
 
+@dataclass(frozen=True)
+class TurnUsage:
+    """What one turn used, as the eval report reads it."""
+
+    id: UUID
+    case_id: UUID
+    correlation_id: UUID
+    outcome: TurnOutcome
+    # Every model call attempt, a failed one and a retry included.
+    model_calls: int
+    tool_calls: int
+    input_tokens: int
+    output_tokens: int
+    latency_ms: int
+    # What went wrong, by kind, such as "budget_exceeded:tool_calls".
+    errors: list[str]
+
+
+@dataclass(frozen=True)
+class CaseSpend:
+    """What a case has used so far, against its budgets."""
+
+    turns: int
+    tokens: int
+
+
 class Records:
-    """Reads and writes the audit record, one connection per call."""
+    """Reads and writes the agent's own records, one connection per call."""
 
     def __init__(self, database_url: str) -> None:
         self._database_url = database_url
@@ -142,3 +173,62 @@ class Records:
                 (case_id,),
             )
             return await cursor.fetchall()
+
+    async def record_turn_usage(
+        self,
+        *,
+        case_id: UUID,
+        correlation_id: UUID,
+        outcome: TurnOutcome,
+        model_calls: int,
+        tool_calls: int,
+        input_tokens: int,
+        output_tokens: int,
+        latency_ms: int,
+        errors: list[str],
+    ) -> None:
+        """One turn's usage record."""
+        async with await self._connect() as conn:
+            await conn.execute(
+                "INSERT INTO turn_usage (id, correlation_id, actor, status, case_id, model_calls,"
+                " tool_calls, input_tokens, output_tokens, latency_ms, errors)"
+                " VALUES (%s, %s, 'agent', %s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    uuid4(),
+                    correlation_id,
+                    outcome,
+                    case_id,
+                    model_calls,
+                    tool_calls,
+                    input_tokens,
+                    output_tokens,
+                    latency_ms,
+                    Jsonb(errors),
+                ),
+            )
+
+    async def turn_usage(self, case_id: UUID) -> list[TurnUsage]:
+        """The case's usage records, oldest first."""
+        async with await self._connect() as conn:
+            cursor = conn.cursor(row_factory=class_row(TurnUsage))
+            await cursor.execute(
+                "SELECT id, case_id, correlation_id, status AS outcome, model_calls, tool_calls,"
+                " input_tokens, output_tokens, latency_ms, errors"
+                " FROM turn_usage WHERE case_id = %s ORDER BY seq",
+                (case_id,),
+            )
+            return await cursor.fetchall()
+
+    async def case_spend(self, case_id: UUID) -> CaseSpend:
+        """The case's turns and tokens so far, summed from its usage records."""
+        async with await self._connect() as conn:
+            cursor = conn.cursor(row_factory=class_row(CaseSpend))
+            await cursor.execute(
+                "SELECT count(*) AS turns,"
+                " coalesce(sum(input_tokens + output_tokens), 0)::bigint AS tokens"
+                " FROM turn_usage WHERE case_id = %s",
+                (case_id,),
+            )
+            spend = await cursor.fetchone()
+        assert spend is not None  # noqa: S101 - an aggregate always returns a row
+        return spend

@@ -46,6 +46,12 @@ AGENT_FAILURE_REPLY = (
     "Przepraszam, coś poszło nie tak i nie udało mi się odpowiedzieć. Przekazuję tę rozmowę "
     f"pracownikowi sklepu. {_PERSON_WILL_REPLY[1]}"
 )
+BUDGET_EXCEEDED_REPLY = (
+    "Sorry, this is taking me longer than it should, so I've stopped. I've passed this "
+    f"conversation to a person. {_PERSON_WILL_REPLY[0]}\n\n"
+    "Przepraszam, to trwa dłużej, niż powinno, więc przerywam. Przekazuję tę rozmowę "
+    f"pracownikowi sklepu. {_PERSON_WILL_REPLY[1]}"
+)
 VERIFICATION_LOCKED_REPLY = (
     "Verification is locked for this conversation after too many failed attempts, "
     f"so I can't check an order here. I've passed it to a person. {_PERSON_WILL_REPLY[0]}\n\n"

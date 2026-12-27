@@ -16,7 +16,8 @@ The wrapper, not the tool, does what the model must not decide:
 - It hands the case off for the model's reason, and itself when verification
   is locked. The priority comes from the reason, in code.
 - It wraps every result as data, and records every call and every attempt.
-- It reports every call to the turn's callbacks, so a trace holds it.
+- It reports every call to the turn's callbacks, so a trace holds it, and
+  counts it for the turn's usage record.
 """
 
 import asyncio
@@ -52,7 +53,7 @@ from agent_core.port import (
     VerificationLockedError,
 )
 from agent_core.records import ExecutionStatus, Records, VerificationOutcome
-from agent_core.turn_context import TurnContext
+from agent_core.turn_context import TurnContext, turn_context
 
 # Read tools retry this many times after the first attempt.
 READ_RETRIES = 3
@@ -114,7 +115,7 @@ class EndTurnError(Exception):
 
 
 class ModelFailureError(RuntimeError):
-    """The model failed the turn, such as with a second malformed tool call."""
+    """The model failed the turn, such as with an empty reply or a second malformed tool call."""
 
 
 async def _run_in_wrapper(**_: object) -> str:
@@ -220,10 +221,9 @@ class ToolWrapper(AgentMiddleware[AgentState[Any], TurnContext, Any]):
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
     ) -> ToolMessage | Command[Any]:
-        context = request.runtime.context
-        if not isinstance(context, TurnContext):
-            raise TypeError("a turn runs with a TurnContext")
+        context = turn_context(request.runtime.context)
         call = _Call(request, context, self._records)
+        context.tool_calls += 1
         # The call is run here, not by the tool, so here is where a trace sees it.
         manager = get_async_callback_manager_for_config(request.runtime.config)
         run = await manager.on_tool_start(
@@ -267,6 +267,7 @@ class ToolWrapper(AgentMiddleware[AgentState[Any], TurnContext, Any]):
         result = {"error": "invalid_arguments", "detail": detail}
         await call.record("failed", result, attempts=0)
         call.context.schema_failures += 1
+        call.context.errors.append("schema_failure")
         if call.context.schema_failures >= MAX_SCHEMA_FAILURES:
             raise ModelFailureError("a second tool call failed its schema in one turn")
         return call.reply(result, error=True)
@@ -317,6 +318,7 @@ class ToolWrapper(AgentMiddleware[AgentState[Any], TurnContext, Any]):
                 raise HandOffError("verification_locked", VERIFICATION_LOCKED_REPLY)
             case _Unavailable():
                 await attempt("unavailable", "failed", {"error": "store_unavailable"})
+                context.errors.append("store_unavailable")
                 raise EndTurnError(STORE_UNAVAILABLE_REPLY)
             case PortError() as error:
                 await attempt("error", "failed", {"error": "store_error"})
@@ -342,6 +344,7 @@ class ToolWrapper(AgentMiddleware[AgentState[Any], TurnContext, Any]):
         match outcome.value:
             case _Unavailable():
                 await call.record("failed", {"error": "store_unavailable"}, outcome.attempts)
+                call.context.errors.append("store_unavailable")
                 raise EndTurnError(STORE_UNAVAILABLE_REPLY)
             case GrantInvalidError():
                 result = {

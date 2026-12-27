@@ -8,8 +8,13 @@ and `resolved` are terminal: a message after them belongs to a new case. A
 `failed` case is always handed off at once. An open case with no activity for
 24 hours is resolved when its next message arrives; there is no background job
 (docs/design.md, "Support case states").
+
+One turn runs on a case at a time, under the case's lock in the database. A
+second message while it is held is refused: there is no queue.
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -38,7 +43,7 @@ IDLE_HOURS = 24
 
 
 class CaseNotOpenError(RuntimeError):
-    """The case can't take a message now: a turn is running on it."""
+    """The case can't take a message now: a turn runs on it, and the agent is still answering."""
 
     def __init__(self, status: CaseStatus) -> None:
         super().__init__(f"the case is {status}")
@@ -102,6 +107,25 @@ class SupportCases:
     async def _connect(self) -> psycopg.AsyncConnection[tuple[object, ...]]:
         return await psycopg.AsyncConnection.connect(self._database_url)
 
+    @asynccontextmanager
+    async def turn_lock(self, case_id: UUID) -> AsyncIterator[None]:
+        """Holds the case's lock for one turn, or raises `CaseNotOpenError` while a turn holds it.
+
+        A Postgres advisory lock, on a connection of its own for as long as
+        the turn runs. It goes with the connection, so a turn whose process
+        dies never leaves its case locked. Inside it, a case still marked
+        `agent_working` is one such turn's leftover, and takes the message.
+        """
+        async with await psycopg.AsyncConnection.connect(
+            self._database_url, autocommit=True
+        ) as conn:
+            cursor = await conn.execute("SELECT pg_try_advisory_lock(%s)", (_lock_key(case_id),))
+            row = await cursor.fetchone()
+            if not (row and row[0]):
+                raise CaseNotOpenError("agent_working")
+            # Closing the connection releases the lock.
+            yield
+
     async def create(self, correlation_id: UUID) -> UUID:
         """A new open case, created by the shopper's first message."""
         case_id = uuid4()
@@ -130,13 +154,7 @@ class SupportCases:
         """The case's conversation, oldest first."""
         await self.get(case_id)
         async with await self._connect() as conn:
-            cursor = conn.cursor(row_factory=class_row(Message))
-            await cursor.execute(
-                "SELECT id, role, content, correlation_id, created_at"
-                " FROM messages WHERE case_id = %s ORDER BY seq",
-                (case_id,),
-            )
-            return await cursor.fetchall()
+            return await self._history(conn, case_id)
 
     async def begin_turn(
         self, case_id: UUID, content: str, correlation_id: UUID, *, retry: bool = False
@@ -148,14 +166,11 @@ class SupportCases:
         answered, the stored reply is returned and the case is left as it was,
         even if that reply closed it.
 
-        Raises `CaseNotOpenError` while a turn runs, and `CaseClosedError`
-        when the case is closed, or has been idle so long that this message
-        resolves it.
+        Called under `turn_lock`. Raises `CaseClosedError` when the case is
+        closed, or has been idle so long that this message resolves it.
         """
         async with await self._connect() as conn:
             status, idle = await self._lock(conn, case_id)
-            if status == "agent_working":
-                raise CaseNotOpenError(status)
             last, before_last = await self._last_two(conn, case_id)
             if (
                 retry
@@ -177,7 +192,8 @@ class SupportCases:
                 # Unless it arrived and failed, and is now answered again.
                 await self._insert(conn, case_id, "shopper", content, correlation_id)
             await self._set_status(conn, case_id, "agent_working")
-        return BegunTurn(history=await self.messages(case_id), answered=None)
+            history = await self._history(conn, case_id)
+        return BegunTurn(history=history, answered=None)
 
     async def finish_turn(self, case_id: UUID, reply: str, correlation_id: UUID) -> Message:
         """Stores the agent's reply and returns the case to `open`."""
@@ -204,10 +220,15 @@ class SupportCases:
     async def abandon_turn(self, case_id: UUID) -> None:
         """Returns the case to `open` after a turn cut short, such as by a cancelled request.
 
-        Its message stays, for a retry.
+        Its message stays, for a retry. A case the turn never marked
+        `agent_working`, or already moved on from it, is left as it is.
         """
         async with await self._connect() as conn:
-            await self._set_status(conn, case_id, "open")
+            await conn.execute(
+                "UPDATE support_cases SET status = 'open', updated_at = now()"
+                " WHERE id = %s AND status = 'agent_working'",
+                (case_id,),
+            )
 
     async def request_handoff(
         self, case_id: UUID, reason: HandoffReason, reply: str, correlation_id: UUID
@@ -215,13 +236,11 @@ class SupportCases:
         """Hands an open case off outside a turn, as the shopper asked.
 
         On a case already handed off it changes nothing and returns the last
-        reply. Raises `CaseNotOpenError` while a turn runs, and
-        `CaseClosedError` on a resolved case.
+        reply. Called under `turn_lock`. Raises `CaseClosedError` on a
+        resolved case.
         """
         async with await self._connect() as conn:
             status, _ = await self._lock(conn, case_id)
-            if status == "agent_working":
-                raise CaseNotOpenError(status)
             if status == "handed_off":
                 # Already with a person: its reason and priority stay as they are,
                 # so a press of the button never makes a P1 case look like a P3.
@@ -248,7 +267,10 @@ class SupportCases:
     async def _lock(
         conn: psycopg.AsyncConnection[tuple[object, ...]], case_id: UUID
     ) -> tuple[CaseStatus, bool]:
-        """Locks the case for this transaction: its status, and whether it has gone idle."""
+        """Locks the case's row for this transaction: its status, and whether it has gone idle.
+
+        Called under `turn_lock`.
+        """
         cursor = await conn.execute(
             "SELECT status, last_activity_at < now() - make_interval(hours => %s)"
             " FROM support_cases WHERE id = %s FOR UPDATE",
@@ -258,6 +280,9 @@ class SupportCases:
         if row is None:
             raise CaseNotFoundError(case_id)
         status: CaseStatus = row[0]  # type: ignore[assignment]  # the table's CHECK holds it to CaseStatus
+        if status == "agent_working":
+            # The turn lock is ours, so the turn that set this died with its process.
+            status = "open"
         return status, bool(row[1])
 
     async def _hand_off(
@@ -290,6 +315,18 @@ class SupportCases:
             " updated_at = now() WHERE id = %s",
             (status, close_reason, case_id),
         )
+
+    @staticmethod
+    async def _history(
+        conn: psycopg.AsyncConnection[tuple[object, ...]], case_id: UUID
+    ) -> list[Message]:
+        cursor = conn.cursor(row_factory=class_row(Message))
+        await cursor.execute(
+            "SELECT id, role, content, correlation_id, created_at"
+            " FROM messages WHERE case_id = %s ORDER BY seq",
+            (case_id,),
+        )
+        return await cursor.fetchall()
 
     @staticmethod
     async def _last_two(
@@ -334,3 +371,8 @@ class SupportCases:
             " SET status = %s, updated_at = now(), last_activity_at = now() WHERE id = %s",
             (status, case_id),
         )
+
+
+def _lock_key(case_id: UUID) -> int:
+    """The case's advisory lock key: the first 64 bits of its ID, as Postgres's signed bigint."""
+    return int.from_bytes(case_id.bytes[:8], signed=True)

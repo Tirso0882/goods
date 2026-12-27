@@ -6,17 +6,22 @@ test can check exactly which conversation reached the model. The service
 leaves it off: a long-lived model would hold every conversation in memory.
 """
 
+import asyncio
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
 
-from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.callbacks import (
+    AsyncCallbackManagerForLLMRun,
+    CallbackManagerForLLMRun,
+)
+from langchain_core.exceptions import ModelError
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
-from pydantic import Field, PrivateAttr
+from pydantic import ConfigDict, Field, PrivateAttr
 
 
 def tool_call(name: str, **args: Any) -> AIMessage:
@@ -26,34 +31,53 @@ def tool_call(name: str, **args: Any) -> AIMessage:
     )
 
 
-class ScriptExhaustedError(RuntimeError):
-    """The model was called more times than its script has replies."""
+class ScriptExhaustedError(ModelError):
+    """The model was called more times than its script has replies.
+
+    Never retried: asking again never adds a reply to the script.
+    """
+
+
+class ScriptedModelError(RuntimeError):
+    """A failure scripted in place of a reply, such as a provider timing out."""
 
 
 class ScriptedChatModel(BaseChatModel):
     """Replies with the next scripted reply on each call.
 
-    A reply is text, or an `AIMessage` such as one from `tool_call`. With
-    `repeat`, the last reply is given again once the script runs out, instead
-    of failing.
+    A reply is text, or an `AIMessage` such as one from `tool_call`, or an
+    exception, which that call raises. With `repeat`, the last reply is given
+    again once the script runs out, instead of failing. With `delay_seconds`,
+    each call waits that long first, as a slow model would.
     """
 
-    replies: list[str | AIMessage]
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    # Left to right: an exception must never be parsed as a message.
+    replies: list[Annotated[Exception | str | AIMessage, Field(union_mode="left_to_right")]]
     repeat: bool = False
     record: bool = False
+    delay_seconds: float = 0
     # Every call's input, oldest first, when `record` is on.
     calls: list[list[BaseMessage]] = Field(default_factory=list)
     _next: int = PrivateAttr(default=0)
 
     def __init__(
         self,
-        replies: Sequence[str | AIMessage],
+        replies: Sequence[str | AIMessage | Exception],
         *,
         repeat: bool = False,
         record: bool = False,
+        delay_seconds: float = 0,
         **kwargs: Any,
     ) -> None:
-        super().__init__(replies=list(replies), repeat=repeat, record=record, **kwargs)
+        super().__init__(
+            replies=list(replies),
+            repeat=repeat,
+            record=record,
+            delay_seconds=delay_seconds,
+            **kwargs,
+        )
 
     @property
     def _llm_type(self) -> str:
@@ -75,8 +99,22 @@ class ScriptedChatModel(BaseChatModel):
         else:
             reply = self.replies[self._next]
         self._next += 1
+        if isinstance(reply, Exception):
+            raise reply
         message = AIMessage(content=reply) if isinstance(reply, str) else reply.model_copy()
         return ChatResult(generations=[ChatGeneration(message=message)])
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        # Awaited, not slept in a thread, so a turn's time budget can cut it short.
+        if self.delay_seconds:
+            await asyncio.sleep(self.delay_seconds)
+        return self._generate(messages, stop, **kwargs)
 
     def bind_tools(
         self,
