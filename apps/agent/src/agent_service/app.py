@@ -15,6 +15,7 @@ from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel, Field
 
 from agent_core import (
+    Budgets,
     CaseClosedError,
     CaseNotFoundError,
     CaseNotOpenError,
@@ -103,6 +104,12 @@ def closed(error: CaseClosedError) -> HTTPException:
     return HTTPException(status.HTTP_410_GONE, f"case is {error.status}")
 
 
+def still_answering() -> HTTPException:
+    # 409: a turn runs on the case, and there is no queue. The message is not
+    # stored; the widget asks the shopper to wait for the reply.
+    return HTTPException(status.HTTP_409_CONFLICT, "still answering")
+
+
 def require_storefront_secret(settings: Settings) -> Callable[[str | None], None]:
     """A dependency that refuses any request without the storefront's secret."""
     expected = settings.storefront_secret.get_secret_value().encode()
@@ -139,8 +146,8 @@ def case_routes(settings: Settings, agent: SupportAgent) -> APIRouter:
             )
         except CaseNotFoundError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such case") from None
-        except CaseNotOpenError as error:
-            raise HTTPException(status.HTTP_409_CONFLICT, f"case is {error.status}") from None
+        except CaseNotOpenError:
+            raise still_answering() from None
         except CaseClosedError as error:
             raise closed(error) from None
         return TurnOut.of(turn)
@@ -163,8 +170,8 @@ def case_routes(settings: Settings, agent: SupportAgent) -> APIRouter:
             turn = await agent.hand_off(case_id, correlation_id)
         except CaseNotFoundError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such case") from None
-        except CaseNotOpenError as error:
-            raise HTTPException(status.HTTP_409_CONFLICT, f"case is {error.status}") from None
+        except CaseNotOpenError:
+            raise still_answering() from None
         except CaseClosedError as error:
             raise closed(error) from None
         return TurnOut.of(turn)
@@ -202,6 +209,8 @@ def create_app(
         model or chat_model(settings),
         port or commerce_port(settings),
         tracing=tracing(settings),
+        # The proxy retries model calls (ADR 0009); the agent doesn't on top of it.
+        budgets=Budgets(model_retries=0),
     )
 
     async def readiness_checks() -> dict[str, bool]:
