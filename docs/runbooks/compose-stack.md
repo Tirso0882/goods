@@ -200,6 +200,20 @@ docker compose exec postgres psql -U postgres -d agent \
 
 To check the button: open the chat, send a message, then press "Talk to a person". The reply says a person will reply by email within 1 business day, the button turns off, and the next message asks for the Turnstile check first.
 
+#### Budgets, failures and the case lock
+
+Every turn ends, whatever the model does. A turn has 8 model calls, 6 tool calls and 60 seconds; a support case has 30 turns and 150,000 tokens. Hitting one stops the turn with an apology and hands the case off as `budget_exceeded` at P3. A model call that still fails after the proxy's 3 retries, a second malformed tool call or an empty reply ends the turn with a fixed apology and a handoff as `agent_failure`.
+
+A turn runs inside the request, under a lock on the case in the agent database. A second message for the same case while it runs, from a second tab say, is refused and not stored, and the chat says the assistant is still answering. There is no queue. The lock goes with its database connection, so a turn whose agent process dies leaves the case free for the next message.
+
+Each turn leaves a usage record: its model calls (the proxy's retries of one count as that one), tool calls, input and output tokens, latency, errors by kind and how it ended. The case's token budget is summed from them, and so are the eval report's numbers:
+
+```bash
+docker compose exec postgres psql -U postgres -d agent \
+  -c "select correlation_id, status, model_calls, tool_calls, input_tokens, output_tokens,
+      latency_ms, errors from turn_usage where case_id = '<case id>' order by seq"
+```
+
 #### Traces
 
 With `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env`, the keys of a Langfuse Cloud EU project, every turn is sent to Langfuse as one trace. Without them, tracing is off: turns run the same, nothing is sent and nothing is logged about it. Set both or neither; one alone stops the agent at startup.
