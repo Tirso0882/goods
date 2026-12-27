@@ -365,13 +365,13 @@ While a case is `awaiting_approval`, the shopper can keep chatting. Those messag
 
 Only one **turn** runs per case at a time. A second message, or a second tab, waits in the queue until the current turn ends (per-case lock).
 
-Until Step 8 there is no queue. The turn runs inside the request, under a Postgres lock on the case, and a second message for the same case is refused with "still answering". The 24-hour timeout is checked when the next message arrives, not by a background job.
+Until Step 8 there is no queue. The turn runs inside the request, under a Postgres lock on the case, and a second message for the same case is refused with "still answering" and not stored. The lock is an advisory lock held on its own connection for the turn, so a turn whose process dies releases it, and the next message finds the case free even though it is still marked `agent_working`. The 24-hour timeout is checked when the next message arrives, not by a background job.
 
 ## Data model
 
 Medusa owns customers, products, orders, returns and refunds. The agent owns support cases, messages, verifications, tool executions, approvals and checkpoints. The agent never reads or writes Medusa's tables, only its support routes.
 
-One Postgres server holds three databases, each with its own role: Medusa's, the agent's and the LiteLLM proxy's. A role can't connect to another's database. Step 2 creates the agent's first four tables: `support_cases`, `messages`, `verifications` and `tool_executions`.
+One Postgres server holds three databases, each with its own role: Medusa's, the agent's and the LiteLLM proxy's. A role can't connect to another's database. Step 2 creates the agent's first five tables: `support_cases`, `messages`, `verifications`, `tool_executions` and `turn_usage`.
 
 Every table has `id` (UUID), `created_at`, `updated_at`, `correlation_id`, `actor`, `status` and `retention_class`.
 
@@ -381,6 +381,7 @@ Every table has `id` (UUID), `created_at`, `updated_at`, `correlation_id`, `acto
 | `messages` | Shopper, agent and system messages. The only source of the conversation (ADR 0020) | `case_id`, `role`, `content` | transcript |
 | `verifications` | Every verification attempt and grant | `case_id`, `method`, `tier`, `scope` (order or customer ID), `outcome`, `expires_at`; the grant itself, never traced | audit |
 | `tool_executions` | Every tool call, read and write | `case_id`, `tool`, `operation_key` (unique, writes only), `arguments` (sanitized), `external_ref`, `result`, `attempts` | audit |
+| `turn_usage` | One usage record per turn, for the per-case token budget and the eval report. No personal data | `case_id`, `model_calls` (every attempt the agent makes), `tool_calls`, `input_tokens`, `output_tokens`, `latency_ms`, `errors` (by kind) | operational |
 | `approvals` | Decisions waiting on the operator or the policy: exception refunds first, return inspections next | `case_id`, `order_id`, `type`, `payload` (amount, currency, reason, policy evidence for a refund), `expires_at`, `reminded_at`, `decision_actor` (`operator` or `policy`), `policy_version`, `ceiling` (the policy ceiling applied), `decided_by` (Medusa admin user, null for the policy), `decided_at`, `refund_ref` | audit |
 | `tool_switches` | The kill switch per write tool | `tool`, `enabled`, `reason` | operational |
 | checkpoints | LangGraph's own tables, from Step 8 | Schema left to LangGraph's Postgres checkpointer | transcript |
@@ -388,6 +389,7 @@ Every table has `id` (UUID), `created_at`, `updated_at`, `correlation_id`, `acto
 `actor` is one of `shopper`, `agent`, `operator`, `system`, and says who created the row. An approval's decision has its own `decision_actor`. Status values:
 
 - `tool_executions.status`: `pending`, `succeeded`, `failed`, `unknown`, `denied`
+- `turn_usage.status`, how the turn ended: `answered`, `ended` (a fixed reply, the case still open), `handed_off`, `budget_exceeded`, `agent_failure`, `abandoned` (cut short, such as by a cancelled request)
 - `approvals.status`: `pending`, `approved`, `rejected`, `expired`, `executed`, `execution_failed`
 
 Retention, provisional until the lawyer confirms it:
@@ -481,7 +483,8 @@ P1 and P2 also notify the operator outside the Support page. The thresholds foll
 | Failure | Behavior | Case ends |
 | --- | --- | --- |
 | Model timeout or provider error | Retry up to 3 times with backoff. Then a fixed apology, an offer of handoff, case `failed`. No fallback model in the baseline | `failed` → `handed_off` |
-| Malformed tool call (schema fails) | Return the validation error to the model as the tool result, once. A second malformed call ends the turn as a model failure | As above |
+| Malformed tool call (not JSON, or its schema fails) | Return the validation error to the model as the tool result, once. A second malformed call ends the turn as a model failure | As above |
+| Empty reply from the model, or a crash in the turn's own code | A fixed apology and a handoff as `agent_failure`: a turn is never silent | `failed` → `handed_off` |
 | Medusa timeout on a read | Retry up to 3 times. Then say the order can't be checked right now and offer a handoff | `open` |
 | Medusa timeout on a write | No retry. The execution becomes `unknown` and is reconciled before anything else happens | Depends on reconciliation |
 | Partial failure (Medusa applied the change, the agent didn't record it) | The execution stays `pending` → `unknown` → reconciled by reading the order | `succeeded` after reconciliation |
@@ -507,6 +510,8 @@ Starting values, tuned by the Step 2 budget evals:
 | Model spend per month | 20 USD, enforced on the agent's LiteLLM key, with an AWS budget alert behind it. Revisit at Step 4, when the judge adds calls |
 
 Budgets are proven by unit tests with a scripted model that never stops calling tools. A real model rarely hits a budget on demand.
+
+The model and tool call limits are `create_agent`'s own `ModelCallLimitMiddleware` and `ToolCallLimitMiddleware`, and model retries its `ModelRetryMiddleware`. The core retries a model call 3 times; the agent service turns that off, because the LiteLLM proxy already retries 3 times (ADR 0009). So a model call gets 4 attempts, and the agent sees the proxy's as one. The 8 model calls are the ones the model answered; a failed attempt counts against its own retries. The case's turns and tokens are summed from its `turn_usage` records before each turn and each model call.
 
 The baseline model is Claude Sonnet 5.5 if the AWS account is granted it, otherwise Claude Sonnet 5, through the EU inference profile. Both reject `temperature`, `top_p` and `top_k`, so the agent sends no sampling parameters. The effort level is pinned at `medium` and recorded in every eval report.
 
