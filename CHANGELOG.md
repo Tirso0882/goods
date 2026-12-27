@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/Tirso0882/goods/compare/v0.8.0...v0.9.0) (2026-12-27)
+
+
+### Features
+
+* **agent-core:** end every turn within its budgets, under a lock on the case ([7b99c44](https://github.com/Tirso0882/goods/commit/7b99c4423cb6346e4ec0c629b2e92105dd29f96a))
+* **agent:** refuse a second message with "still answering" ([1dac13f](https://github.com/Tirso0882/goods/commit/1dac13f039fe9490d49ff79dda4519cfcf4da46a))
+
+
+### Bug Fixes
+
+* **backend:** build the admin image with medusa 2.23 ([#267](https://github.com/Tirso0882/goods/issues/267)) ([427e47a](https://github.com/Tirso0882/goods/commit/427e47a1942c7c3e3d29e3a59242fc554abd956f))
+* **backend:** build the admin with vite 8 like medusa 2.23 ([5dcdbc2](https://github.com/Tirso0882/goods/commit/5dcdbc2c3e63f4e4e3f969d0e61c924bf81bd692))
+
 ## [0.8.0](https://github.com/Tirso0882/goods/compare/v0.7.0...v0.8.0) (2026-11-29)
 
 
